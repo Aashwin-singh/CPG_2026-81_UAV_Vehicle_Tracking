@@ -87,12 +87,15 @@ def main(argv: list[str] | None = None) -> int:
                 f"[ground] serving frame {data['frame_id']} (msg {data['msg_id']}): "
                 f"{data['request_bytes'] / 1e3:.1f} KB in {data['packets']} packets -> "
                 f"{data['detections']} detections, "
-                + (f"YOLO {data['detect_ms']:.1f} ms" if data["source"] != "cache" else f"modelled {data['detect_ms']:.1f} ms"),
+                + (f"YOLO {data['detect_ms']:.1f} ms" if data["source"] != "cache" else f"modelled {data['detect_ms']:.1f} ms")
+                + (f" ({data['recovered']} lost packets rebuilt by FEC)" if data["recovered"] else ""),
                 flush=True,
             )
         elif kind == "incomplete":
             print(f"[ground] request msg {data['msg_id']} never completed: "
-                  f"{data['received']}/{data['expected']} packets arrived (lost on the link)", flush=True)
+                  f"{data['received']}/{data['expected']} packets arrived"
+                  + (f", {data['needed']} needed" if data["needed"] != data["expected"] else "")
+                  + " (lost on the link)", flush=True)
 
     log_file = None
     if args.telemetry:
@@ -120,7 +123,8 @@ def main(argv: list[str] | None = None) -> int:
         mean = f"{statistics.fmean(s.detect_ms):.1f} ms" if s.detect_ms else "n/a"
         print(f"[ground] stopped. served {s.served} detection requests, {s.incomplete} arrived incomplete, "
               f"mean compute {mean}"
-              + (f"; cache hits {s.cache_hits}, misses {s.cache_misses}" if cache is not None else ""), flush=True)
+              + (f"; cache hits {s.cache_hits}, misses {s.cache_misses}" if cache is not None else "")
+              + (f"; {s.recovered_frames} requests rebuilt by FEC" if s.recovered_frames else ""), flush=True)
         server.close()
         if log_file is not None:
             log_file.close()

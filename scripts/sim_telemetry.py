@@ -38,7 +38,7 @@ from jmdst.net.protocol import DETECT_REQUEST, DETECT_RESPONSE, FRAGMENT_HEADER
 
 JOINED_FIELDS = [
     "sequence", "frame_id", "msg_id", "send_s", "arrival_s", "uplink_ms", "queue_delay_ms", "bytes",
-    "packets", "packets_dropped", "lost", "reason", "ground_compute_ms", "rtt_ms",
+    "packets", "packets_dropped", "lost", "reason", "ground_compute_ms", "rtt_ms", "parity_packets",
 ]
 
 
@@ -71,7 +71,8 @@ def join(exchanges: list[dict], link, deadline_ms: float) -> list[dict]:
         resp_dropped = sum(r["dropped"] == "1" for r in resp)
         queue = max((float(r["queue_delay_ms"]) for r in req), default=None) if req else None
         if ex["outcome"] == "ok":
-            reason = "-"
+            # With FEC a frame can arrive although some of its packets did not.
+            reason = f"ok, FEC: {req_dropped + resp_dropped} pkts lost" if req_dropped + resp_dropped else "-"
         elif req_dropped:
             reason = f"request: {req_dropped}/{len(req)} pkts lost"
         elif resp_dropped:
@@ -87,6 +88,7 @@ def join(exchanges: list[dict], link, deadline_ms: float) -> list[dict]:
             "packets": int(ex["request_packets"]), "packets_dropped": req_dropped + resp_dropped,
             "lost": 0 if ex["outcome"] == "ok" else 1, "reason": reason,
             "ground_compute_ms": _f(ex["ground_compute_ms"]), "rtt_ms": _f(ex["rtt_ms"]),
+            "parity_packets": int(ex.get("request_parity") or 0),  # absent in runs before FEC
         })
     return rows
 
@@ -123,7 +125,8 @@ def print_summary(run: Path, split_dir: Path, rows: list[dict], link_rows, link_
     mode = (f"real time, camera {timing['camera_fps']:g} fps" if timing.get("mode") == "realtime" else "offline")
     print(f"  edge      {timing.get('edge_hardware')}; FELNet on {timing.get('edge_device')}; {mode}; "
           f"used {timing.get('edge_cpu_cores_used', float('nan')):.2f} cores; codec {timing.get('codec')}, "
-          f"deadline {timing.get('deadline_ms'):.0f} ms")
+          f"deadline {timing.get('deadline_ms'):.0f} ms; "
+          + (f"FEC {100 * timing['fec']:g}% parity" if timing.get("fec") else "no FEC"))
     frames, processed = timing["frames"], timing.get("processed", timing["frames"])
     sent = len(rows)
     fallback = sum(r["lost"] for r in rows)
@@ -136,6 +139,9 @@ def print_summary(run: Path, split_dir: Path, rows: list[dict], link_rows, link_
     print(f"  replies   ok {outcomes['ok']} ({100 * outcomes['ok'] / max(sent, 1):.1f}%) | "
           f"lost {outcomes['lost']} | late {outcomes['late']}"
           + (f"  [{', '.join(f'{k}: {v}' for k, v in reasons.items())}]" if reasons else ""))
+    rescued = sum(r["reason"].startswith("ok, FEC") for r in rows)
+    if rescued:
+        print(f"            FEC: {rescued} frames arrived although packets of theirs were lost")
     print(f"  latency   uplink {_pcts([r['uplink_ms'] for r in rows if r['uplink_ms'] is not None])} | "
           f"queue {_pcts([r['queue_delay_ms'] for r in rows if r['queue_delay_ms'] is not None])}")
     print(f"            RTT {_pcts([r['rtt_ms'] for r in rows if r['rtt_ms'] is not None])} | "
@@ -146,8 +152,10 @@ def print_summary(run: Path, split_dir: Path, rows: list[dict], link_rows, link_
     if len(rows) > 1:
         span = rows[-1]["send_s"] - rows[0]["send_s"]
         total = sum(r["bytes"] for r in rows)
-        print(f"  traffic   edge->ground {total / 1e6:.2f} MB in {sum(r['packets'] for r in rows)} packets, "
-              f"{total / sent / 1e3:.0f} KB per frame, {total * 8 / span / 1e6:.2f} Mbit/s average over {span:.1f} s")
+        parity = sum(r["parity_packets"] for r in rows)
+        print(f"  traffic   edge->ground {total / 1e6:.2f} MB in {sum(r['packets'] for r in rows)} packets"
+              + (f" ({parity} of them FEC parity)" if parity else "")
+              + f", {total / sent / 1e3:.0f} KB per frame, {total * 8 / span / 1e6:.2f} Mbit/s average over {span:.1f} s")
     if link_rows is not None:
         e2g = [r for (d, _t, _m), pk in link_rows.items() if d == "e2g" for r in pk]
         drops = Counter(r["drop_reason"] for r in e2g if r["dropped"] == "1")

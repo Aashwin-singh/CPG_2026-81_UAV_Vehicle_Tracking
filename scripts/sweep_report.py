@@ -23,8 +23,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SURFACE, INK, INK_2, MUTED, GRID, AXIS = "#fcfcfb", "#0b0b0b", "#52514e", "#898781", "#e1e0d9", "#c3c2b7"
 SERIES = {"uavdt": "#2a78d6", "visdrone": "#eb6834"}
 DATASET_LABEL = {"uavdt": "UAVDT", "visdrone": "VisDrone"}
-DESIGN_SERIES = {"split": "#2a78d6", "onboard": "#eb6834"}  # same validated slots 1-2
-DESIGN_LABEL = {"split": "split: detection on ground", "onboard": "onboard: YOLO on the UAV"}
+DESIGN_SERIES = {"split": "#2a78d6", "onboard": "#eb6834", "nofec": "#2a78d6", "fec": "#eb6834"}  # validated slots 1-2
+DESIGN_LABEL = {"split": "split: detection on ground", "onboard": "onboard: YOLO on the UAV",
+                "nofec": "no FEC", "fec": "with FEC"}
+# Groups drawn on another group's chart as a second design, not on their own:
+# group -> (drawn on, main design, this design).
+OVERLAYS = {"onboard": ("hardware", "split", "onboard"), "loss_fec": ("loss", "nofec", "fec")}
+OVERLAY_CAPTION = {"onboard": "Onboard design (YOLO on the edge, no network):",
+                   "loss_fec": "With FEC (Reed-Solomon parity on the uplink, mirrored on the reply):"}
 EDGE_ORDER = ["gpu", "e8", "e4", "e2", "e1"]
 EDGE_LABEL = {"gpu": "GPU", "e8": "8 E-cores", "e4": "4 E-cores", "e2": "2 E-cores", "e1": "1 E-core"}
 
@@ -35,6 +41,8 @@ GROUPS = {
     "latency": ("One-way delay (ms), both directions", float, lambda v: f"{v:g} ms"),
     "bandwidth": ("Uplink bandwidth (Mbit/s)", float, lambda v: f"{v:g} Mbit/s"),
     "loss": ("Packet loss, both directions (%)", None, None),
+    "loss_fec": ("Packet loss, both directions (%), with FEC", None, None),
+    "fec": ("FEC parity overhead (%)", float, lambda v: f"{100 * v:g}%"),
     "deadline": ("Reply deadline (ms)", float, lambda v: f"{v:g} ms"),
 }
 METRICS = [("HOTA", "HOTA"), ("replies_ok_pct", "Detection replies on time (%)"), ("processed_pct", "Camera frames processed (%)")]
@@ -57,7 +65,9 @@ def load(path: Path) -> list[dict]:
         rows = list(csv.DictReader(f))
     for r in rows:
         r["processed_pct"] = 100 * float(r["processed"]) / float(r["frames"])
-        r["memberships"] = dict(g.split("=", 1) for g in r["groups"].split())
+        # "loss=gemodel 1% 25% fec=0": values may contain spaces, so split only
+        # where the next "name=" starts.
+        r["memberships"] = dict(g.split("=", 1) for g in re.split(r" (?=\w+=)", r["groups"]) if g)
     return rows
 
 
@@ -72,10 +82,18 @@ def group_rows(rows: list[dict], group: str) -> list[dict]:
 def x_of(group: str, value: str) -> tuple[float, str]:
     if group in ("hardware", "onboard"):
         return float(EDGE_ORDER.index(value)), EDGE_LABEL[value]
-    if group == "loss":
+    if group in ("loss", "loss_fec"):
         return _loss_value(value)
+    if group == "fec":
+        return 100 * float(value), f"{100 * float(value):g}%"
     parse, fmt = GROUPS[group][1], GROUPS[group][2]
     return parse(value), fmt(parse(value))
+
+
+def _overlay_group(group: str) -> str:
+    """The group whose values an overlay on ``group``'s chart carries."""
+
+    return next((name for name, spec in OVERLAYS.items() if spec[0] == group), group)
 
 
 def _f(v, digits=1) -> str:
@@ -95,7 +113,8 @@ def table(group: str, rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = None) -> None:
+def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = None,
+          designs: tuple[str, str] = ("split", "onboard")) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -114,7 +133,7 @@ def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = N
         ax.set_axisbelow(True)
         ax.tick_params(colors=MUTED, labelcolor=INK_2)
         ax.set_title(label, color=INK, fontsize=11, loc="left")
-        series = [("split", rows)] + ([("onboard", extra)] if extra else [])
+        series = [(designs[0], rows)] + ([(designs[1], extra)] if extra else [])
         datasets = sorted({r["dataset"] for r in rows + (extra or [])})
         by_design = bool(extra) and len(datasets) == 1  # one dataset: hue carries the design
         for design, data in series:
@@ -128,16 +147,19 @@ def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = N
                     color, style = DESIGN_SERIES[design], "-"
                     name = DESIGN_LABEL[design]
                 else:
-                    color, style = SERIES[dataset], ("-" if design == "split" else (0, (1, 2)))
+                    color, style = SERIES[dataset], ("-" if design == designs[0] else (0, (1, 2)))
                     name = DATASET_LABEL[dataset] + ("" if not extra else f", {design}")
                 ax.plot(xs, ys, linestyle=style, color=color, linewidth=2, solid_capstyle="round",
-                        marker="o" if design == "split" else "s", markersize=8,
+                        marker="o" if design == designs[0] else "s", markersize=8,
                         markeredgecolor=SURFACE, markeredgewidth=2, label=name)
                 ax.annotate(f"{ys[-1]:.0f}", (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
                             va="center", color=INK_2, fontsize=9)
-        ticks = sorted({x_of(group, r["value"]) for r in rows + (extra or [])})
+        ticks = sorted({x_of(group, r["value"]) for r in rows} | {x_of(_overlay_group(group), r["value"]) for r in extra or []})
         ax.set_xticks([t[0] for t in ticks])
-        ax.set_xticklabels([t[1] if group in ("hardware", "onboard") else f"{t[0]:g}" for t in ticks], color=INK_2)
+        ax.set_xticklabels([t[1] if group in ("hardware", "onboard")
+                            else f"{t[0]:.3g}
+bursty" if t[1].startswith("bursty") else f"{t[0]:g}" for t in ticks],
+                           color=INK_2)
         if key != "HOTA":
             ax.set_ylim(0, 105)
         ax.set_xlabel(GROUPS[group][0], color=INK_2)
@@ -162,16 +184,20 @@ def main(argv: list[str] | None = None) -> int:
           f"Source: `{args.results}`. Real-time edge (camera 30 fps), streaming-perception scoring, modelled "
           f"ground station (cache misses across all runs: **{misses}**). Each group varies one factor from the base "
           "configuration: 4 E-core CPU edge, 10 ms +-2 ms each way, 50 Mbit/s uplink, no loss, 150 ms deadline.", ""]
-    onboard = group_rows(rows, "onboard")
     for group in GROUPS:
         g = group_rows(rows, group)
-        if not g or group == "onboard":
+        if not g or group in OVERLAYS:
             continue
         png = out / f"{group}.png"
-        chart(group, g, png, extra=onboard if group == "hardware" and onboard else None)
+        overlay = next(((name, spec) for name, spec in OVERLAYS.items() if spec[0] == group), None)
+        extra = group_rows(rows, overlay[0]) if overlay else []
+        if extra:
+            chart(group, g, png, extra=extra, designs=overlay[1][1:])
+        else:
+            chart(group, g, png)
         md += [f"## {group.capitalize()}", "", f"![{group}]({png.name})", "", table(group, g), ""]
-        if group == "hardware" and onboard:
-            md += ["Onboard design (YOLO on the edge, no network):", "", table("onboard", onboard), ""]
+        if extra:
+            md += [OVERLAY_CAPTION[overlay[0]], "", table(overlay[0], extra), ""]
     (out / "report.md").write_text("\n".join(md), encoding="utf-8")
     print(f"Report: {out / 'report.md'} ({len(rows)} result rows, cache misses {misses})")
     return 0

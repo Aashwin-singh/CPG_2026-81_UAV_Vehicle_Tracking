@@ -103,6 +103,10 @@ def build_parser() -> argparse.ArgumentParser:
     net.add_argument("--jpeg-quality", type=int, default=90)
     net.add_argument("--deadline-ms", type=float, default=100.0, help="Give up on a detection reply after this long.")
     net.add_argument("--mtu", type=int, default=DEFAULT_MTU, help="Max datagram bytes, protocol header included.")
+    net.add_argument("--fec", type=float, default=0.0,
+                     help="Forward error correction: parity overhead per frame, e.g. 0.05 adds ceil(0.05*k) "
+                          "Reed-Solomon parity packets to a k-packet frame; any k arriving rebuild it. "
+                          "The ground protects its reply the same way. 0 = off (original wire format).")
     net.add_argument("--handshake-timeout", type=float, default=60.0, help="Seconds to wait for the ground at start-up.")
     hw = parser.add_argument_group("edge hardware")
     hw.add_argument("--edge-cpu-cores", type=float, default=None, help="Hard CPU cap, in cores' worth (e.g. 1.5).")
@@ -335,12 +339,14 @@ def main(argv: list[str] | None = None) -> int:
         remote = RemoteDetector(
             _addr(args.ground), conf=detector_conf(args), iou=args.iou, imgsz=args.imgsz,
             codec=args.codec, jpeg_quality=args.jpeg_quality, deadline_s=args.deadline_ms / 1e3, mtu=args.mtu,
+            fec=args.fec,
         )
         print(f"[edge] contacting ground via {args.ground} ...", flush=True)
         info = remote.handshake(timeout_s=args.handshake_timeout)
         print(f"[edge] ground ready: {info}. codec={args.codec}"
               + (f" q{args.jpeg_quality}" if args.codec == "jpeg" else "")
-              + f", deadline {args.deadline_ms:.0f} ms", flush=True)
+              + f", deadline {args.deadline_ms:.0f} ms"
+              + (f", FEC {100 * args.fec:g}% parity" if args.fec else ", no FEC"), flush=True)
 
     warm_ms = warm_up(localizer, remote if isinstance(remote, OnboardDetector) else None)
     print(f"[edge] models warmed up before the camera starts ({warm_ms:.0f} ms)", flush=True)
@@ -426,6 +432,7 @@ def main(argv: list[str] | None = None) -> int:
                 "outcomes": {k: sum(e.outcome == k for e in exchanges) for k in ("ok", "lost", "late")},
                 "rtt_ms": {"p50": float(np.percentile(rtts, 50)), "p95": float(np.percentile(rtts, 95))} if rtts else None,
                 "detector": args.detector, "codec": args.codec, "deadline_ms": args.deadline_ms,
+                "fec": args.fec if args.detector == "ground" else None,
                 "sequences": per_seq,
             }
             if args.realtime:

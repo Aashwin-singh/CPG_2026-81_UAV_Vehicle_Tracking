@@ -34,7 +34,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 RESULT_FIELDS = [
-    "run", "groups", "edge", "detector", "delay_ms", "rate_mbit", "loss", "deadline_ms", "dataset",
+    "run", "groups", "edge", "detector", "delay_ms", "rate_mbit", "loss", "deadline_ms", "fec", "dataset",
     "HOTA", "MOTA", "IDF1", "DetA", "AssA", "IDs", "frames", "processed", "skipped_pct",
     "latency_p50_ms", "latency_p95_ms", "detection_frames", "replies_ok_pct", "rtt_p50_ms",
     "edge_cores_used", "cache_misses", "wall_s",
@@ -60,7 +60,8 @@ def expand(plan: dict, groups: list[str] | None) -> list[dict]:
         if groups and group not in groups:
             continue
         for value in spec["values"]:
-            cfg = {**plan["base"], **spec.get("set", {}), spec["vary"]: value}
+            # "fec" defaults to 0 (off), so a group that sets fec 0 coincides with the base.
+            cfg = {"fec": 0, **plan["base"], **spec.get("set", {}), spec["vary"]: value}
             key = json.dumps({k: cfg[k] for k in sorted(cfg)}, sort_keys=True)
             if key in configs:
                 configs[key]["groups"].append(f"{group}={value}")
@@ -74,6 +75,8 @@ def run_one(plan: dict, cfg: dict, out: Path, max_frames: int | None, py: list[s
     run_dir = out / cfg["name"]
     edge_args = [*plan["edge_common"], *plan["edges"][cfg["edge"]], "--datasets", *plan["datasets"],
                  "--split", plan["split"], "--deadline-ms", str(cfg["deadline_ms"])]
+    if cfg.get("fec"):
+        edge_args += ["--fec", str(cfg["fec"])]
     if max_frames:
         edge_args += ["--max-frames", str(max_frames)]
     start = time.perf_counter()
@@ -126,7 +129,7 @@ def collect(plan: dict, configs: list[dict], out: Path) -> list[dict]:
             rows.append({
                 "run": cfg["name"], "groups": " ".join(cfg["groups"]), "edge": cfg["edge"], "detector": cfg["detector"],
                 "delay_ms": cfg["delay_ms"], "rate_mbit": cfg["rate_mbit"], "loss": cfg["loss"] or "0",
-                "deadline_ms": cfg["deadline_ms"], "dataset": dataset,
+                "deadline_ms": cfg["deadline_ms"], "fec": cfg.get("fec", 0), "dataset": dataset,
                 **{k: round(e[k] * 100, 2) for k in ("HOTA", "MOTA", "IDF1", "DetA", "AssA")}, "IDs": e["IDs"],
                 "frames": t["frames"], "processed": t["processed"],
                 "skipped_pct": round(100 * t["skipped"] / t["frames"], 2),
@@ -165,7 +168,8 @@ def main(argv: list[str] | None = None) -> int:
         e2g, g2e = link_specs(cfg)
         where = "edge only (no network)" if cfg["detector"] == "onboard" else f"e2g '{e2g}' | g2e '{g2e}'"
         print(f"  {'done ' if cfg not in todo else 'to do'}  {cfg['name']:22s} edge={cfg['edge']:3s} "
-              f"deadline={cfg['deadline_ms']}  {where}   [{', '.join(cfg['groups'])}]")
+              f"deadline={cfg['deadline_ms']}" + (f" fec={cfg['fec']:g}" if cfg.get("fec") else "")
+              + f"  {where}   [{', '.join(cfg['groups'])}]")
     if args.dry_run:
         return 0
 

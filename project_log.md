@@ -6,6 +6,96 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## Edge/ground: forward error correction on the detection link (2026-10-20)
+
+**Why.** The quick sweep showed the network costs more than UAV compute: 0.5%
+packet loss took HOTA 36.8 -> 26.1, 2% to 9.0. A detection frame travels as
+dozens of UDP datagrams with no retransmission, so *one* lost datagram lost
+the frame. Each loss also stalled the edge for the full reply deadline.
+
+**What.** `jmdst/net/fec.py`: a systematic Reed-Solomon erasure code over
+GF(2^8) with a Cauchy generator matrix, vectorised with numpy look-up tables
+(no new dependency). The edge adds `ceil(r * k)` parity datagrams to a
+k-datagram frame (`edge_node.py --fec r`); the ground rebuilds the frame from
+**any** k of them, and protects its reply with the request's overhead (a
+one-datagram reply is sent twice). Messages over 253 datagrams are split into
+blocks, with datagrams assigned round-robin. Wire format: FEC datagrams carry
+header version 2, whose first 12 bytes parse like version 1 (all the link log
+records). **`--fec 0` emits exactly the version-1 datagrams**, unit-tested byte
+for byte, so every earlier result and the detection cache stay valid.
+Also: telemetry (`request_parity` in `exchanges.csv`; parity / received /
+rebuilt per request in `ground.csv`; `sim_telemetry.py` marks "ok, FEC: n pkts
+lost"), sweep support (`fec` per configuration, a `loss` vs `loss_fec` overlay
+chart), `scripts/fec_analysis.py` (predicted survival: exact binomial for
+random loss, Monte Carlo through `jmdst.net.link` for bursty loss), and
+`configs/sweeps/fec_val.json`. ARCHITECTURE.md invariant 16.
+
+**Verification** (offline, UAVDT val, modelled ground, shipping config):
+
+| run | link, each way | FEC | frames delivered | tracking output vs reference |
+|---|---|---|---:|---|
+| A | perfect | off | 829/829 | **byte-identical, 3/3** |
+| B | perfect | 10% | 829/829 | **byte-identical, 3/3** |
+| C | 2% random loss | 10% | 829/829 (687 rebuilt from parity) | **byte-identical, 3/3** |
+
+Reference: `outputs/sim/offval_jpeg_cache`, itself byte-identical to the
+live-YOLO ground (`offval_jpeg`). Run C is the end-to-end proof: 687 frames
+were rebuilt from parity on real data and the tracker could not tell. The ground
+reported 0 incomplete requests in A-C, so unneeded parity arriving after
+completion is absorbed and not counted as a loss. 16 new tests (field
+arithmetic, any-k-of-n decoding exhaustively for small codes, the version-1
+format byte for byte, loss patterns up to m, m+1 fails, multi-block bursts,
+stragglers, FEC through the real relay at 5% loss). 200 tests pass.
+
+**Accuracy study** (offline, so HOTA depends only on *which* detection frames
+arrived, not on timing; stalls are a real-time effect and are not in these
+numbers):
+
+| link loss, each way | FEC | frames delivered | HOTA | IDF1 | IDs |
+|---|---|---:|---:|---:|---:|
+| none (reference) | off | 100% | 45.8 | 60.2 | 61 |
+| 2% random | off | 19.2% | 18.5 | 19.5 | 213 |
+| 2% random | 10% | **100%** | **45.8** | 60.2 | 61 |
+| 5% random | off | 1.3% | 4.8 | 3.9 | 23 |
+| 5% random | 10% | 98.3% | **45.9** | 60.6 | 52 |
+| bursty, GE 1% / 25% (mean 3.85%, bursts of 4) | off | 35.2% | 24.0 | 26.9 | 218 |
+| bursty | 10% | 85.0% | 41.8 | 54.1 | 85 |
+| bursty | 20% | 93.6% | **44.1** | 57.2 | 66 |
+
+10% parity makes random loss up to 5% free of accuracy cost (the +0.1 at 5% is
+noise from 14 lost frames). Bursty loss needs more parity: 20% recovers all
+but 1.7 HOTA. Delivery matches theory (`fec_analysis.py`): bursty 10% predicted
+85.4%, measured 85.0%; 20% predicted 94.1%, measured 93.6%.
+
+**Findings.**
+* **Under bursty loss the two reply copies are often lost together**: 26 of
+  the 124 lost frames in the 10% bursty run lost both back-to-back copies (in
+  the GE model, after one loss the next packet is lost with probability 75%).
+  Candidate fix: space the copies.
+* **Correction to earlier docs:** UAVDT val detection frames are **54-124
+  datagrams** (M0203 ~68, M1101 ~100, M0401 ~107; median 82-96 depending on
+  which frames were sent), not "~75". With each frame's own size, the 0.5%
+  sweep run's predicted survival is 65.0%, against 70.7% measured (n = 427,
+  one seed); 2% offline: 17.4% predicted, 19.2% measured. The direction of the
+  Phase 5 conclusion is unchanged. MENTOR_BRIEF §5.5 still says ~75 (verified
+  brief, left as is).
+* **Pre-existing bug fixed in `sweep_report.py`:** group labels were split on
+  spaces, so a loss value like `gemodel 1% 25%` crashed the report. The full
+  24-configuration plan contains that value. The quick-sweep report
+  regenerates byte-identically after the fix.
+
+**Not yet measured: the real-time effect** (FEC also removes the per-loss
+deadline stall, which offline runs cannot show). Needs an idle machine:
+`python scripts/run_sweep.py --plan configs/sweeps/fec_val.json --out outputs/sim/sweep_fec`
+(14 configurations, UAVDT val, ~35 min), then
+`python scripts/sweep_report.py --results outputs/sim/sweep_fec/results.csv`.
+
+**Machine state today:** a parentless `cmd.exe` (PID 34184, started 13:02, no
+command line visible) used ~10 of 32 threads all afternoon, the same symptom
+as on 2026-10-15. Correctness results are unaffected; **no timing figure from
+today is reportable**. Microbenchmark only: FEC encoding of a 75+4 frame took
+1.6 ms, a 200+53 frame 47 ms.
+
 ## Finalisation: test-split FPS re-measured, stale docs fixed (2026-10-19)
 
 **Test-split FPS re-measured** after the crop speed fix (Phase 0) and the

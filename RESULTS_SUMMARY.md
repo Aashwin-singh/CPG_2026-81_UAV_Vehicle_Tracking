@@ -310,6 +310,27 @@ with a GPU). The network costs more than UAV compute: a ~75-packet frame is
 lost to any single lost packet, and each lost or late reply stalls the UAV for
 the full deadline.
 
+## 6c. Forward error correction on the detection link (UAVDT val, offline)
+
+Reed-Solomon parity added to each detection frame (`--fec`); any k of the
+k + m packets rebuild it. Offline runs process every frame, so these numbers
+isolate *which detections arrived*; the real-time stall effect needs the
+`configs/sweeps/fec_val.json` sweep (not yet run). Frames are 54-124 packets.
+
+| Link loss, each way | FEC parity | Frames delivered | HOTA | IDF1 |
+|---|---:|---:|---:|---:|
+| none | — | 100% | 45.8 | 60.2 |
+| 2% random | off | 19.2% | 18.5 | 19.5 |
+| 2% random | 10% | **100%** | **45.8** | 60.2 |
+| 5% random | off | 1.3% | 4.8 | 3.9 |
+| 5% random | 10% | 98.3% | **45.9** | 60.6 |
+| bursty (GE 1% / 25%) | off | 35.2% | 24.0 | 26.9 |
+| bursty | 10% | 85.0% | 41.8 | 54.1 |
+| bursty | 20% | 93.6% | **44.1** | 57.2 |
+
+With FEC on, the tracking output on a perfect link and at 2% loss is
+byte-identical to the lossless run.
+
 ## 7. Parameters the paper does not specify
 
 | Parameter | Paper | Ours |
@@ -336,7 +357,8 @@ embedding dim 16, SSI 64×64.
 | Phases 1–5, 7–11 | Complete, verified, committed |
 | Phase 6 (MSFP) | Not implemented — `mamba-ssm` PyPI sdist ships without its CUDA sources |
 | Adaptive process noise (SAKF-RCE) | Not implemented — ruled out by §4.2: only 5.9/17.9 % of ID switches are association failures, and those occur at ~0.03 box-heights displacement |
-| Unit tests | 184 passing |
+| Unit tests | 200 passing |
+| Forward error correction (edge/ground link) | Implemented and verified offline (§6c); real-time sweep `configs/sweeps/fec_val.json` not yet run |
 | Splits held out | Test split used once, after config was frozen on val |
 
 ### Deviations from the paper

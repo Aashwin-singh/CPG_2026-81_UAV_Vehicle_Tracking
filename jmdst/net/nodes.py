@@ -17,6 +17,10 @@ recorded as ``late``; one that never comes is ``lost``.
 Every exchange is recorded on the edge as an ``Exchange`` with one clock's
 timestamps (edge send, ground arrival, ground compute, ground send, edge
 arrival), so uplink/downlink/RTT come straight from the record.
+
+With ``fec`` > 0 the edge adds Reed-Solomon parity datagrams to each request
+(``fec.py``), and the ground protects its reply with the same overhead the
+request carried, so one setting on the edge configures both directions.
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ import numpy as np
 from .protocol import (
     CODECS, DEFAULT_MTU, DETECT_REQUEST, DETECT_RESPONSE, PING, PONG,
     DetectRequest, DetectResponse, Reassembler, decode_image, encode_image, fragment,
-    pack_info, pack_request, pack_response, unpack_info, unpack_request, unpack_response,
+    pack_info, pack_request, pack_response, parity_datagrams, unpack_info, unpack_request, unpack_response,
 )
 from .relay import make_udp_socket
 
@@ -59,6 +63,7 @@ class Exchange:
     response_bytes: int | None = None
     response_packets: int | None = None
     detections: int | None = None
+    request_parity: int = 0  # parity datagrams among request_packets (FEC)
 
     @property
     def uplink_ms(self) -> float | None:
@@ -79,6 +84,7 @@ EXCHANGE_FIELDS = [
     "sequence", "frame_id", "msg_id", "outcome", "request_bytes", "request_packets", "encode_ms",
     "send_s", "ground_arrival_s", "uplink_ms", "ground_compute_ms", "response_send_s",
     "response_arrival_s", "downlink_ms", "rtt_ms", "response_bytes", "response_packets", "detections",
+    "request_parity",
 ]
 
 
@@ -92,7 +98,7 @@ def exchange_row(ex: Exchange) -> list:
         f(ex.uplink_ms), f(ex.ground_compute_ms), f(ex.response_send_s, 6), f(ex.response_arrival_s, 6),
         f(ex.downlink_ms), f(ex.rtt_ms), "" if ex.response_bytes is None else ex.response_bytes,
         "" if ex.response_packets is None else ex.response_packets,
-        "" if ex.detections is None else ex.detections,
+        "" if ex.detections is None else ex.detections, ex.request_parity,
     ]
 
 
@@ -114,7 +120,11 @@ class RemoteDetector:
         deadline_s: float = 0.1,
         mtu: int = DEFAULT_MTU,
         clock: Clock = time.perf_counter,
+        fec: float = 0.0,
     ) -> None:
+        """``fec``: parity overhead per request, e.g. 0.05 adds ceil(0.05 * k)
+        parity datagrams to a k-datagram frame (0 = none, the original wire format)."""
+
         if codec not in CODECS:
             raise ValueError(f"unknown codec {codec!r}")
         self.ground_addr = ground_addr
@@ -122,6 +132,7 @@ class RemoteDetector:
         self.codec, self.jpeg_quality = codec, jpeg_quality
         self.deadline_s = deadline_s
         self.mtu = mtu
+        self.fec = fec
         self.sock = make_udp_socket()
         self.sock.setblocking(False)
         self.exchanges: list[Exchange] = []
@@ -156,8 +167,9 @@ class RemoteDetector:
             int(self.context.get("frame_id", 0)), send_s, self.conf, self.iou, self.imgsz,
             CODECS[self.codec], image_data,
         ))
-        datagrams = fragment(DETECT_REQUEST, msg_id, body, self.mtu)
-        ex = Exchange(msg_id, dict(self.context), sum(map(len, datagrams)), len(datagrams), encode_ms, send_s)
+        datagrams = fragment(DETECT_REQUEST, msg_id, body, self.mtu, fec=self.fec)
+        ex = Exchange(msg_id, dict(self.context), sum(map(len, datagrams)), len(datagrams), encode_ms, send_s,
+                      request_parity=parity_datagrams(datagrams[0]))
         self.exchanges.append(ex)
         for datagram in datagrams:
             self.sock.sendto(datagram, self.ground_addr)
@@ -227,6 +239,7 @@ class RemoteDetector:
 GROUND_FIELDS = [
     "msg_id", "frame_id", "outcome", "first_arrival_s", "complete_s", "request_bytes", "request_packets",
     "decode_ms", "detect_ms", "detections", "response_bytes", "response_packets", "source",
+    "request_parity", "request_received", "request_recovered",
 ]
 
 
@@ -237,6 +250,7 @@ class GroundStats:
     pings: int = 0
     cache_hits: int = 0
     cache_misses: int = 0
+    recovered_frames: int = 0  # requests rebuilt from FEC parity
     detect_ms: list[float] = field(default_factory=list)
 
 
@@ -291,8 +305,10 @@ class GroundServer:
             for gone in self._reassembler.expire(older_than=self._clock() - self.incomplete_after_s):
                 self.stats.incomplete += 1
                 self._log([gone.msg_id, "", "incomplete", f"{gone.first_arrival:.6f}", "", "",
-                           f"{gone.received}/{gone.expected}", "", "", "", "", "", ""])
-                self._on_event("incomplete", {"msg_id": gone.msg_id, "received": gone.received, "expected": gone.expected})
+                           f"{gone.received}/{gone.expected}", "", "", "", "", "", "",
+                           gone.expected - gone.needed, gone.received, ""])
+                self._on_event("incomplete", {"msg_id": gone.msg_id, "received": gone.received,
+                                              "expected": gone.expected, "needed": gone.needed})
 
     def close(self) -> None:
         self.sock.close()
@@ -338,21 +354,26 @@ class GroundServer:
         body = pack_response(DetectResponse(
             req.frame_id, req.send_s, message.complete, (resp_send - message.complete) * 1e3, resp_send, detections,
         ))
-        sent = self._send(DETECT_RESPONSE, message.msg_id, body, addr)
+        # The reply gets the overhead the request carried (a one-datagram reply
+        # with any FEC is sent twice over: data + one parity copy).
+        sent = self._send(DETECT_RESPONSE, message.msg_id, body, addr, fec=message.fec_ratio)
         self.stats.served += 1
+        self.stats.recovered_frames += message.recovered > 0
         self.stats.detect_ms.append(detect_ms)
         self._log([
             message.msg_id, req.frame_id, "served", f"{message.first_arrival:.6f}", f"{message.complete:.6f}",
             message.wire_bytes, message.fragments, "" if decode_ms is None else f"{decode_ms:.3f}",
             f"{detect_ms:.3f}", len(detections), sum(map(len, sent)), len(sent), source,
+            message.parity, message.received, message.recovered,
         ])
         self._on_event("served", {
             "msg_id": message.msg_id, "frame_id": req.frame_id, "request_bytes": message.wire_bytes,
             "packets": message.fragments, "detections": len(detections), "detect_ms": detect_ms, "source": source,
+            "recovered": message.recovered,
         })
 
-    def _send(self, msg_type: int, msg_id: int, body: bytes, addr) -> list[bytes]:
-        datagrams = fragment(msg_type, msg_id, body, self.mtu)
+    def _send(self, msg_type: int, msg_id: int, body: bytes, addr, fec: float = 0.0) -> list[bytes]:
+        datagrams = fragment(msg_type, msg_id, body, self.mtu, fec=fec)
         for datagram in datagrams:
             self.sock.sendto(datagram, addr)
         return datagrams

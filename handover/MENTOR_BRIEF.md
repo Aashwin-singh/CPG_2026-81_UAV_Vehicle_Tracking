@@ -49,7 +49,7 @@ single-process and the split system — nothing was duplicated.
 
 ## 3. How it was tested — four levels
 
-**Level 1 — unit tests: 184, all passing** (`python -m unittest discover -s tests`).
+**Level 1 — unit tests: 200, all passing** (`python -m unittest discover -s tests`).
 
 | Area | Tests |
 |---|---:|
@@ -223,7 +223,7 @@ python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4
 python -m unittest discover -s tests
 ```
 
-Expect `Ran 184 tests ... OK`. Say: four levels of testing (Section 3); this is
+Expect `Ran 200 tests ... OK`. Say: four levels of testing (Section 3); this is
 level 1, and it includes the network relay over real sockets and the
 lost-detection fallback.
 

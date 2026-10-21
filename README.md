@@ -14,7 +14,8 @@ single-target network (FELNet). On top of that base we added:
   and BYTE two-stage association for low-confidence detections;
 - an edge/ground deployment simulation: an emulated radio link (delay,
   bandwidth, loss), onboard-compute limits, a real-time camera with
-  streaming evaluation, and per-frame network telemetry.
+  streaming evaluation, and per-frame network telemetry;
+- Reed-Solomon forward error correction on the detection link (`--fec`).
 
 Results: `RESULTS_SUMMARY.md`. Architecture: `ARCHITECTURE.md`.
 
@@ -146,7 +147,8 @@ JPEG): 31–54 FPS end-to-end versus ~19.
   and the dual-branch detect/track loop (`scripts/run_jmdst.py`).
 - Evaluation: MOTA / IDF1 / HOTA (`scripts/evaluate.py`), ablations.
 - Edge/ground simulation: `scripts/ground_node.py`, `link_relay.py`,
-  `edge_node.py`, `run_sim.py`, `run_sweep.py`, `sim_telemetry.py`.
+  `edge_node.py`, `run_sim.py`, `run_sweep.py`, `sim_telemetry.py`,
+  `fec_analysis.py`.
 - Live demo: `scripts/demo.py`, `demo_package/`.
 
 ## Verification

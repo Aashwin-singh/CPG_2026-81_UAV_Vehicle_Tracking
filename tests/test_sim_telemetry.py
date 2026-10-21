@@ -69,6 +69,23 @@ class TelemetryJoinTests(unittest.TestCase):
         self.assertEqual(rows[0]["queue_delay_ms"], 2.0)  # the last fragment's wait
         self.assertIsNone(rows[1]["arrival_s"])
 
+    def test_fec_frame_that_arrived_despite_lost_packets_says_so(self) -> None:
+        from jmdst.net.protocol import fragment
+
+        rows = []
+        for i, datagram in enumerate(fragment(DETECT_REQUEST, 5, bytes(5000), 1400, fec=0.5)):
+            row = dict.fromkeys(TELEMETRY_FIELDS, "")
+            row.update(direction="e2g", queue_delay_ms="0.0", dropped="1" if i == 0 else "0",
+                       drop_reason="channel" if i == 0 else "", head=datagram[:12].hex())
+            rows.append([row[f] for f in TELEMETRY_FIELDS])
+        with open(self.link_path, "w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow(TELEMETRY_FIELDS)
+            writer.writerows(rows)
+        ex = {**_exchange(5, "ok", arrival="5.04", rtt="60.0"), "request_parity": "2"}
+        (row,) = join([ex], load_link(self.link_path), deadline_ms=100.0)
+        self.assertEqual((row["lost"], row["reason"], row["parity_packets"]), (0, "ok, FEC: 1 pkts lost", 2))
+
     def test_without_a_link_log_queue_delay_is_unknown(self) -> None:
         rows = join([_exchange(1, "ok", arrival="1.04")], None, deadline_ms=100.0)
         self.assertIsNone(rows[0]["queue_delay_ms"])
