@@ -157,8 +157,7 @@ def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = N
         ticks = sorted({x_of(group, r["value"]) for r in rows} | {x_of(_overlay_group(group), r["value"]) for r in extra or []})
         ax.set_xticks([t[0] for t in ticks])
         ax.set_xticklabels([t[1] if group in ("hardware", "onboard")
-                            else f"{t[0]:.3g}
-bursty" if t[1].startswith("bursty") else f"{t[0]:g}" for t in ticks],
+                            else f"{t[0]:.3g}\nbursty" if t[1].startswith("bursty") else f"{t[0]:g}" for t in ticks],
                            color=INK_2)
         if key != "HOTA":
             ax.set_ylim(0, 105)
