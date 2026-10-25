@@ -17,7 +17,10 @@ single-target network (FELNet). On top of that base we added:
   streaming evaluation, and per-frame network telemetry;
 - Reed-Solomon forward error correction on the detection link (`--fec`).
 
-Results: `RESULTS_SUMMARY.md`. Architecture: `ARCHITECTURE.md`.
+Results: `RESULTS_SUMMARY.md`. Architecture: `ARCHITECTURE.md`. Plans for the
+next stages: `docs/framework_adaptive_detection.md` (content-driven detection
+scheduling) and `docs/framework_accuracy_and_datasets.md` (accuracy, official
+benchmarks, new datasets).
 
 Base method: J. She, Y. Liu, R. Zhou, N. Qi, "Joint multi-target detection and single-target tracking framework for vehicles tracking based on UAV," *Aerospace Science and Technology* 171 (2026) 111625.
 

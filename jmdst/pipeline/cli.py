@@ -96,11 +96,16 @@ def detector_conf(args: argparse.Namespace) -> float:
     return min(args.byte_low_conf, args.conf) if args.byte else args.conf
 
 
-def tracker_from_args(args: argparse.Namespace, detector: Detector, localizer: Localizer) -> JMDSTTracker:
-    """A fresh tracker for one sequence (models are reused across sequences)."""
+def tracker_from_args(args: argparse.Namespace, detector: Detector, localizer: Localizer,
+                      record_schedule: bool = False) -> JMDSTTracker:
+    """A fresh tracker for one sequence (models are reused across sequences).
+
+    The detection schedule is Algorithm 1's fixed tau; content-driven policies
+    plug in through ``JMDSTTracker(scheduler=...)`` (docs/framework_adaptive_detection.md).
+    """
 
     return JMDSTTracker(
-        detector, localizer, tau=args.tau,
+        detector, localizer, tau=args.tau, record_schedule=record_schedule,
         max_cosine_distance=args.max_cosine_distance,
         use_appearance=not args.no_appearance,
         use_nsa=args.nsa,

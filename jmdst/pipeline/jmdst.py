@@ -33,6 +33,8 @@ import numpy as np
 
 from jmdst.tracking import Detection, Tracker, TrackingOutput, filter_tracking_outputs
 
+from .schedule import NEVER, DetectionScheduler, FixedInterval, FrameContext
+
 Detector = Callable[[object], Sequence[tuple[np.ndarray, float]] | None]
 Localizer = Callable[[object, Sequence[np.ndarray]], Sequence[tuple[np.ndarray, np.ndarray, float]]]
 
@@ -52,6 +54,11 @@ class JMDSTTracker:
     A detection frame occurs when ``frame_index % tau == 0``; every other frame
     runs the tracking branch. At each frame, ``process_frame`` returns the
     confirmed-state tracklets updated at that frame (Algorithm 1's output).
+
+    ``scheduler`` replaces that fixed rule with any ``DetectionScheduler``
+    (jmdst/pipeline/schedule.py); the default ``FixedInterval(tau)`` *is* the
+    fixed rule. ``record_schedule`` keeps one row per frame -- the decision,
+    the branch run, and every signal the policy saw -- in ``schedule_trace``.
     """
 
     def __init__(
@@ -72,6 +79,8 @@ class JMDSTTracker:
         use_byte: bool = False,
         byte_conf_high: float = 0.55,
         byte_iou_distance: float = 0.5,
+        scheduler: DetectionScheduler | None = None,
+        record_schedule: bool = False,
     ) -> None:
         # With BYTE on, the detector is configured to emit boxes down to the
         # LOW threshold and this class splits them: >= byte_conf_high behaves
@@ -102,6 +111,12 @@ class JMDSTTracker:
         self.unavailable_detection_frames = 0  # detector returned None
         self.skipped_frames = 0  # camera frames the caller could not process
         self.last_branch: str | None = None  # "detect" | "track" | "fallback"
+        self.scheduler = scheduler if scheduler is not None else FixedInterval(tau)
+        self.record_schedule = record_schedule
+        self.schedule_trace: list[dict] = []
+        self._last_request: int | None = None  # processed-frame index of the last detection request
+        self._last_result: int | None = None  # ... of the last frame that got detections
+        self._last_tracking_conf: list[float] = []  # FELNet confidences, last tracking frame's base targets
 
     # -- public API ---------------------------------------------------------
 
@@ -126,12 +141,16 @@ class JMDSTTracker:
         # branches see track states already aligned to this frame. Must precede
         # tracker.predict(): CMC changes the coordinate frame, predict advances
         # motion within it.
+        warp = None
         if self.cmc is not None:
             warp = self.cmc.estimate(image)
             if warp is not None:
                 self.cmc.apply(self.tracker.tracks, warp)
 
-        if self.frame_index % self.tau == 0:
+        ctx = self._context(warp)
+        detect = self.scheduler.should_detect(ctx, image)
+        if detect:
+            self._last_request = self.frame_index
             raw = self.detector(image)
             if raw is None:
                 # No detection result for this frame (e.g. a remote detector's
@@ -143,10 +162,15 @@ class JMDSTTracker:
                 self._tracking_frame(image, image_size)
             else:
                 self.last_branch = "detect"
+                self._last_result = self.frame_index
                 self._detection_frame(image, list(raw))
         else:
             self.last_branch = "track"
             self._tracking_frame(image, image_size)
+        if self.record_schedule:
+            row = ctx.row()
+            self.schedule_trace.append({"frame_index": row.pop("frame_index"), "decision": int(detect),
+                                        "branch": self.last_branch, **row})
         self.frame_index += 1
         return self._confirmed_outputs()
 
@@ -211,6 +235,7 @@ class JMDSTTracker:
 
         updated_ids: set[int] = set()
         base_boxes: list[np.ndarray] = []
+        self._last_tracking_conf = [float(fc) for _emb, _rb, fc in base_results]
 
         # Base targets are trusted -- always updated with their localization.
         for track, (emb, refined_box, felnet_conf) in zip(base, base_results):
@@ -250,6 +275,26 @@ class JMDSTTracker:
         self.tracker.tracks = [t for t in self.tracker.tracks if not t.is_deleted()]
 
     # -- helpers ------------------------------------------------------------
+
+    def _context(self, warp: np.ndarray | None) -> FrameContext:
+        """Signals for the scheduler, read before either branch changes any state."""
+
+        tracks = self.tracker.tracks
+        confirmed = [t for t in tracks if t.is_confirmed()]
+        conf = self._last_tracking_conf
+        return FrameContext(
+            frame_index=self.frame_index,
+            frames_since_request=NEVER if self._last_request is None else self.frame_index - self._last_request,
+            frames_since_result=NEVER if self._last_result is None else self.frame_index - self._last_result,
+            tracks=len(tracks),
+            confirmed=len(confirmed),
+            missed_confirmed=sum(t.time_since_update > 0 for t in confirmed),
+            newly_missed=sum(t.time_since_update == 1 for t in confirmed),
+            camera_motion_px=None if warp is None else float(np.hypot(warp[0, 2], warp[1, 2])),
+            tracking_conf_min=min(conf) if conf else None,
+            tracking_conf_mean=float(np.mean(conf)) if conf else None,
+            last_branch=self.last_branch,
+        )
 
     @staticmethod
     def _nearest_detection_confidence(track, detections: list[Detection]) -> float:

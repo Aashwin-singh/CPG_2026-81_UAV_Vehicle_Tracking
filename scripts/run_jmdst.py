@@ -34,6 +34,7 @@ import torch
 from jmdst.data.io import iter_sequence_dirs, read_sequence, resolve_image_path
 from jmdst.pipeline.cli import add_tracker_arguments, detector_conf, mot_lines, tracker_from_args
 from jmdst.pipeline.models import FELNetLocalizer, YoloDetector, load_felnet
+from jmdst.pipeline.schedule import write_schedule_trace
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -47,6 +48,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_tracker_arguments(parser)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None, help="Cap frames per sequence (debugging).")
+    parser.add_argument("--schedule-trace", action="store_true",
+                        help="Write <split>/schedule/<sequence>.csv: per frame, the detection decision, the branch "
+                             "run and every scheduling signal (docs/framework_adaptive_detection.md).")
     return parser
 
 
@@ -76,7 +80,7 @@ def main() -> None:
             info, records = read_sequence(sequence_dir)
             image_size = (info.image_width, info.image_height)
             # Fresh pipeline per sequence (reuses the loaded models).
-            jmdst = tracker_from_args(args, detector, localizer)
+            jmdst = tracker_from_args(args, detector, localizer, record_schedule=args.schedule_trace)
 
             lines: list[str] = []
             frames = records if args.max_frames is None else records[: args.max_frames]
@@ -92,6 +96,8 @@ def main() -> None:
             out_path = output_root / dataset / args.split / f"{sequence_dir.name}.txt"
             out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+            if args.schedule_trace:
+                write_schedule_trace(out_path.parent / "schedule" / f"{sequence_dir.name}.csv", jmdst.schedule_trace)
             fps = dataset_frames / dataset_seconds if dataset_seconds > 0 else 0.0
             print(
                 f"{dataset}/{args.split}/{sequence_dir.name}: {len(frames)} frames, "

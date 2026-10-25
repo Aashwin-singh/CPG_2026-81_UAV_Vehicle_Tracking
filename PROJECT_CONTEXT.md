@@ -314,7 +314,7 @@ files describe *what this repository actually does*.
 **Summary as of 2026-10-19**
 
 - **10 of 11 phases implemented.** Phases 1-5 and 7-11 are complete, verified,
-  and committed. 200 tests pass (`python -m unittest discover -s tests`).
+  and committed. 208 tests pass (`python -m unittest discover -s tests`).
 - **Phase 6 (MSFP) is the only gap.** Blocked because the PyPI `mamba-ssm`
   sdist ships without the CUDA sources its own `setup.py` requires — not a
   Windows-specific fault. The paper's ablation puts MSFP at ~1% of the

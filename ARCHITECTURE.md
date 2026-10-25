@@ -10,7 +10,7 @@ this project. Read alongside:
 
 **Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
 blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-200 tests pass. Final held-out test results are in `project_log.md`.
+208 tests pass. Final held-out test results are in `project_log.md`.
 
 ---
 
@@ -88,6 +88,7 @@ regenerable. Only code is committed.
 | `jmdst/sim/hardware.py` | edge compute limits via one Windows Job Object: CPU hard cap, core affinity, memory; children break away | — |
 | `jmdst/sim/camera.py` | real-time camera (own process, shared-memory ring, seqlock) and `latest_finished` streaming scoring | — |
 | `jmdst/pipeline/cli.py` | tracker options shared by `run_jmdst.py` and `edge_node.py`, so both build an identical tracker | — |
+| `jmdst/pipeline/schedule.py` | when to run the detection branch: `DetectionScheduler` seam, `FixedInterval(tau)` default (= Algorithm 1), per-frame `FrameContext` signals and trace | Algorithm 1 |
 
 `jmdst/pipeline/jmdst.py` takes `detector` and `localizer` as **injected
 callables**, so the branch logic is unit-testable with mocks and models are
@@ -191,7 +192,7 @@ plausible-looking but wrong numbers rather than a crash.
 ## Running things
 
 ```bash
-python -m unittest discover -s tests          # 200 tests; use discover, not -m unittest tests.x
+python -m unittest discover -s tests          # 208 tests; use discover, not -m unittest tests.x
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val
@@ -209,6 +210,7 @@ python scripts/run_sweep.py --plan configs/sweeps/edge_ground_val.json   # resum
 python scripts/link_relay.py --e2g "delay 40ms rate 8mbit loss 1%" --g2e "delay 40ms"   # run the emulator
 python scripts/fec_analysis.py                  # predicted frame survival per loss model and FEC overhead
 python scripts/run_sweep.py --plan configs/sweeps/fec_val.json --out outputs/sim/sweep_fec   # FEC sweep (~35 min, idle machine)
+python scripts/run_jmdst.py ... --schedule-trace   # + <split>/schedule/<seq>.csv: per-frame detection decision and signals
 ```
 
 `scripts/demo.py` is the presentation path: video/frame in, rendered boxes and

@@ -6,6 +6,209 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## Adaptive detection, phases B + C: the tau curve and the signal oracle (2026-10-22)
+
+**Phase B, the baseline curve** (shipping config, offline, val, idle machine;
+`outputs/sched/tau1..6`, each with `--schedule-trace`). tau = 3 is
+byte-identical to `outputs/p6_clamp` (13/13).
+
+| tau | frames detected | UAVDT HOTA | AssA | IDs | FPS | VisDrone HOTA | AssA | IDs | FPS |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 100% | **51.2** | 61.9 | 55 | 41.6 | **60.6** | 64.0 | 383 | 27.4 |
+| 2 | 50% | 48.4 | 58.1 | 38 | 57.7 | 55.2 | 57.6 | 456 | 33.1 |
+| 3 | 33% | 46.6 | 55.8 | 60 | 61.4 | 51.8 | 54.4 | 519 | 35.3 |
+| 4 | 25% | 44.4 | 53.2 | 56 | 63.4 | 47.7 | 49.9 | 539 | 35.7 |
+| 5 | 20% | 42.9 | 51.6 | 45 | 66.2 | 46.1 | 49.9 | 467 | 36.9 |
+| 6 | 17% | 41.6 | 51.3 | 49 | 67.8 | 42.8 | 47.4 | 439 | 38.5 |
+
+**With the current detector, more detection is better all the way to tau =
+1**: +4.6 (UAVDT) and +8.8 (VisDrone) HOTA over the shipping tau = 3, and
+still ~27-42 FPS. The July ablation (yolo11n, RESULTS_SUMMARY.md §5) peaked at
+tau = 2. A stronger detector moves the optimum towards detecting more. The
+paper's tau = 3 trades accuracy for speed it no longer needs on an RTX 4070
+Laptop. These FPS are from an idle machine.
+
+**Phase C, which signals predict a needed detection** (`scripts/schedule_oracle.py`:
+tau = 3 trace vs tau = 1, per-frame errors with the evaluator's matching;
+`outputs/sched/tau3/oracle/oracle_report.md`). Detection helps broadly: on
+60% (UAVDT) and 69% (VisDrone) of tracking frames the detect-every-frame run
+made fewer errors (53% with a per-object threshold of 10%). Across all frames,
+"many objects on screen" looks predictive (AUC 0.80), but that mostly
+separates crowded sequences from quiet ones. **Within one video, the question
+a UAV actually faces, every cheap signal is close to random**
+(AUC, per-object label, frame-weighted mean over sequences):
+
+| signal | UAVDT | VisDrone |
+|---|---:|---:|
+| tracks on screen | 0.58 | 0.60 |
+| frames since last result | 0.55 | 0.56 |
+| lowest FELNet confidence | 0.54 | 0.56 |
+| newly missed confirmed tracks | 0.56 | 0.52 |
+| CMC camera motion | 0.51 | 0.49 |
+
+Caveats: tau = 1 is a proxy counterfactual (its track state differs
+everywhere); in the tau = 3 base, "frames since result" only takes the values
+1 and 2; frame-difference signals (Reducto-style) are not in the trace yet.
+
+**What this means for the plan.** A trigger policy at a fixed detection
+budget can only move detections between frames that mostly all benefit, so
+its headroom over the fixed-tau curve looks small. The bigger lever is making
+detection *cheaper* so the rate can rise towards tau = 1. In the split
+deployment that means not stalling the edge on the round trip (pipelined /
+asynchronous detection, Glimpse-style re-tracking of late results), smaller
+frames, and FEC. On a GPU UAV it means simply detecting more often. To be decided with the user before phase D.
+
+**Flaky test, pre-existing:** `test_sim.HardwareSpecTests.test_cpu_cap_holds_in_a_child_process`
+measures a 0.5-core Job Object cap and allows 0.7; it failed 1 run in 6 today
+(0.80, 0.81) with `jmdst/sim` unchanged. It tests Windows' cap timing, not our
+code. Left as is pending a decision (longer measurement window or wider
+tolerance). 208 tests otherwise pass.
+
+## Edge/ground simulation: the full 24-configuration sweep, both datasets (2026-10-22)
+
+`configs/sweeps/edge_ground_val.json`, val, real time, modelled ground
+(**0 cache misses**), no FEC (the original wire format), one run per
+configuration, idle machine, `outputs/sim/sweep` (report:
+`report/report.md`). Base: 4 E-core CPU UAV, 10 ms +-2 each way, 50 Mbit/s,
+no loss, 150 ms deadline. HOTA:
+
+| configuration | UAVDT | VisDrone | VisDrone replies on time |
+|---|---:|---:|---:|
+| split, GPU UAV | 39.7 | 33.0 | 95% |
+| split, 8 / 4 / 2 / 1 E-cores | 38.2 / 37.5 / 36.8 / 32.3 | 31.6 / 30.8 / 28.0 / 14.2 | 95% |
+| onboard, GPU UAV | **42.5** | **40.8** | — |
+| onboard, 8 / 4 E-cores | 31.1 / 20.4 | 27.3 / 18.9 | — |
+| delay 0 / 25 / 50 / 100 ms each way | 38.3 / 36.0 / 25.6 / 0.0 | 32.2 / 21.6 / 0.5 / 0.0 | 97 / 81 / 2.5 / 0% |
+| uplink 5 / 10 / 20 / 100 Mbit/s | 0.0 / 22.0 / 35.6 / 36.4 | 0.0 / 0.7 / 12.8 / 31.8 | 0 / 0.2 / 41 / 100% |
+| loss 0.1 / 0.5 / 1 / 2 / 5% | 33.6 / 26.7 / 16.7 / 9.2 / 3.3 | 23.6 / 10.1 / 5.2 / 1.7 / 0.0 | 79 / 36 / 11 / 3 / 0% |
+| bursty loss (GE 1% / 25%) | 15.7 | 6.8 | 12% |
+| deadline 100 / 250 ms | 37.1 / 36.8 | 19.5 / 31.0 | 62 / 100% |
+
+Findings:
+
+1. **The Phase 5 conclusions hold on VisDrone.** Onboard detection wins
+   with a GPU UAV (+2.8 UAVDT, +7.8 VisDrone); without one, splitting wins at
+   every CPU size tried (4 cores: +17.1 UAVDT, +11.9 VisDrone; 8 cores: +7.1,
+   +4.3).
+2. **VisDrone is far more fragile on the network**, because its frames are
+   about twice as large (~180 packets, ~250 KB at JPEG q90): serialisation
+   alone takes ~40 ms at 50 Mbit/s (RTT p50 84 ms vs UAVDT's 58). 50 ms of delay
+   pushes its round trip to ~150 ms, the deadline, and HOTA falls to 0.5. 20 Mbit/s
+   needs 100 ms to send one frame (12.8). Loss compounds over 180 packets
+   (0.5% leaves 36% of replies).
+3. **The deadline must fit the frame.** At 150 ms, 5% of VisDrone replies are
+   already late on the base link; 250 ms recovers them (31.0), 100 ms loses 38%
+   (19.5). UAVDT is insensitive (37.1-37.5). The rule from Phase 4 holds:
+   frame size / bandwidth + delay + ground compute + reply must fit the
+   deadline, or offloading fails all at once.
+4. **Consistency:** the UAVDT base reproduces the quick sweep and the FEC
+   sweep within run-to-run noise (37.5 vs 36.8 vs 36.3); onboard GPU 42.5 vs
+   43.6.
+5. The split GPU UAV processes only 84% (UAVDT) / 56% (VisDrone) of camera
+   frames: the edge waits synchronously for each reply, so even a fast UAV
+   loses frames to the round trip. This is the cost the adaptive-detection
+   work targets.
+
+## FEC in real time: sweep results (2026-10-22)
+
+`configs/sweeps/fec_val.json`, UAVDT val, real time (camera 30 fps,
+streaming scoring), 4-core CPU UAV, 10 ms +-2 each way, 50 Mbit/s, modelled
+ground (0 cache misses), one run per configuration, `outputs/sim/sweep_fec`.
+Machine idle (10.9% CPU at start). An earlier background process that used
+~10 cores on some days has been removed, so timings measured before
+2026-10-22 may have been affected; accuracy outputs were not.
+
+| loss, each way | FEC | deadline | HOTA | IDF1 | replies on time | frames processed | RTT p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| none | off | 150 | 36.3 | 47.2 | 100% | 60.1% | 57.9 ms |
+| none | 10% | 150 | 36.0 | 46.2 | 100% | 59.3% | 63.3 ms |
+| 0.5% | off | 150 | 25.1 | 29.1 | 70.7% | 47.2% | 57.5 ms |
+| 0.5% | 10% | 150 | **36.6** | 47.2 | 100% | 59.5% | 62.9 ms |
+| 2% | off | 150 | 8.2 | 6.8 | 19.4% | 36.7% | 55.6 ms |
+| 2% | 10% | 150 | **36.6** | 47.3 | 100% | 59.5% | 63.8 ms |
+| 5% | off | 150 | 2.6 | 1.5 | 1.0% | 37.6% | 53.4 ms |
+| 5% | 10% | 150 | **35.5** | 45.1 | 98.1% | 58.1% | 64.7 ms |
+| bursty GE 1%/25% | off | 150 | 15.3 | 14.6 | 41.5% | 40.9% | 55.8 ms |
+| bursty | 5% | 150 | 24.3 | 28.2 | 67.5% | 48.2% | 61.0 ms |
+| bursty | 10% | 150 | 31.5 | 38.6 | 84.1% | 52.4% | 66.0 ms |
+| bursty | 20% | 150 | **33.9** | 42.4 | 93.2% | 54.9% | 70.2 ms |
+| bursty | 10% | 100 | 32.6 | 40.6 | 83.7% | 54.7% | 63.7 ms |
+| bursty | 10% | 80 | 32.3 | 40.2 | 81.9% | 55.2% | 63.5 ms |
+
+* **FEC removes both costs of random loss in real time.** With 10% parity,
+  0.5-2% loss runs at lossless accuracy and 5% loss is within 0.8 HOTA.
+  Frames processed recover too (36.7% -> 59.5% at 2%): no lost reply means
+  no deadline stall.
+* **FEC's own cost on a clean link is small:** -0.3 HOTA, RTT +5 ms
+  (parity encoding on the 4-core edge, ~10% more packets to serialise).
+  0.5% and 2% with FEC scoring 0.3 *above* the clean-link FEC run is
+  run-to-run noise. The base reproduces the quick sweep within 0.5 HOTA
+  (36.3 vs 36.8; 0.5% loss 25.1 vs 26.1; 2% 8.2 vs 9.0).
+* **Bursty loss needs more parity:** 5% -> 24.3, 10% -> 31.5, 20% -> 33.9 (still
+  2.4 below clean). Back-to-back reply copies are lost together in bursts
+  (offline finding of 2026-10-20).
+* **A shorter deadline helps a little once FEC is on:** 150 -> 100 ms is +1.1
+  HOTA under bursty loss, since a lost reply now costs 100 ms of stall rather
+  than 150. 80 ms is no better than 100 (more replies arrive late).
+* **Real-time replay check passed on two FEC runs** (clean link, and 2% loss
+  with frames rebuilt from parity): both replay byte-identically
+  (`verify_realtime_replay.py`), so the real-time FEC numbers are exactly
+  what the scoring rule says.
+
+Report: `outputs/sim/sweep_fec/report/report.md`. Two report fixes on the way:
+a literal newline in the bursty tick label broke `sweep_report.py` (committed
+in the FEC commit; fixed in 9121012 with a new test that renders a report),
+and bursty loss is now drawn as a lone marker instead of on the random-loss
+line, where it made a misleading zig-zag.
+
+## Frameworks for the next two stages + the detection-scheduling seam (2026-10-20)
+
+Two plans, written as documents to work through one phase at a time:
+
+* **`docs/framework_adaptive_detection.md`**: send a frame for detection only
+  when the scene needs it, instead of every 3rd frame. Covers a literature
+  survey (Detect or Track, Glimpse, Reducto, RL offloading; each marked as
+  read this session or "verify before citing"), candidate policies P0-P5
+  (tracker-state triggers, frame differencing after CMC, network-aware,
+  learned), transport techniques T1-T6 (FEC done; reply-copy spacing; JPEG
+  quality; ROI encoding; Glimpse-style use of late replies, a departure from
+  Algorithm 1; NACK retransmission), an oracle-label analysis method, the
+  evaluation protocol (HOTA vs detection rate, must beat the fixed-τ curve),
+  and phases A-F.
+* **`docs/framework_accuracy_and_datasets.md`**: improve both branches and
+  compare with published UAV trackers like for like. **Found while writing it:
+  our splits overlap the official test sets.** Our VisDrone train split holds
+  7 of the 17 official test-dev sequences, and our UAVDT train split holds 5
+  of the 20 official test sequences. The UAVDT list was confirmed from the
+  official toolkit's `RES_MOT` baselines, which cover exactly those 20. Our
+  results stay valid on our own splits, but official comparisons need the
+  detector and FELNet retrained on the official train splits. That is phase 0
+  there, along with scoring the toolkit's baselines to validate our evaluator.
+  Published numbers on the official sets (AMOT's tables: e.g. VisDrone MOTA
+  46.0 / IDF1 61.4, UAVDT 55.1 / 74.7) are listed with caveats; most report no
+  HOTA. **Open decision:** vehicles-only vs the 5-class VisDrone protocol.
+
+**Phase A of the scheduling framework is built**: `jmdst/pipeline/schedule.py`
+(`DetectionScheduler`, `FixedInterval(tau)` default = Algorithm 1,
+`FrameContext` signals: frames since the last detection request and since the
+last *result*, track counts, confirmed tracks missed last frame, CMC
+translation, last tracking frame's FELNet confidences), wired into
+`JMDSTTracker(scheduler=..., record_schedule=...)`, and
+`run_jmdst.py --schedule-trace` writes per-frame rows to
+`<split>/schedule/<seq>.csv`. 4 new tests (default schedule, a custom policy
+incl. a lost reply's request-vs-result gap, missed tracks + camera motion,
+no trace unless asked). 204 tests pass.
+
+**Verified byte-identical**: shipping config on full val, `outputs/sched_seam_check`
+(no trace) and `outputs/sched_seam_trace` (with trace, after adding
+`newly_missed`) vs `outputs/p6_clamp`: **13/13 sequences identical** each.
+First look at the trace (6,449 val frames, fixed τ = 3, 33.4% detection
+requests): "some confirmed track missed" is true at 86% of frames (lost tracks
+linger up to 100 frames), so it is useless as a raw trigger; `newly_missed`
+fires on 26.3%. CMC translation per frame: median 1.4 px, p90 6.3, p99 53. Not
+timed (busy machine); the context costs a pass over the track list per frame.
+Preflight READY.
+
 ## Edge/ground: forward error correction on the detection link (2026-10-20)
 
 **Why.** The quick sweep showed the network costs more than UAV compute: 0.5%
@@ -71,7 +274,7 @@ but 1.7 HOTA. Delivery matches theory (`fec_analysis.py`): bursty 10% predicted
 * **Under bursty loss the two reply copies are often lost together**: 26 of
   the 124 lost frames in the 10% bursty run lost both back-to-back copies (in
   the GE model, after one loss the next packet is lost with probability 75%).
-  Candidate fix: space the copies.
+  Candidate fix: space the copies (`docs/framework_adaptive_detection.md` T2).
 * **Correction to earlier docs:** UAVDT val detection frames are **54-124
   datagrams** (M0203 ~68, M1101 ~100, M0401 ~107; median 82-96 depending on
   which frames were sent), not "~75". With each frame's own size, the 0.5%

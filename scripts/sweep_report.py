@@ -138,22 +138,30 @@ def chart(group: str, rows: list[dict], path: Path, extra: list[dict] | None = N
         by_design = bool(extra) and len(datasets) == 1  # one dataset: hue carries the design
         for design, data in series:
             for dataset in datasets:
-                pts = sorted((x_of(group, r["value"])[0], float(r[key])) for r in data
+                pts = sorted((*x_of(group, r["value"]), float(r[key])) for r in data
                              if r["dataset"] == dataset and r[key] not in ("", None))
                 if not pts:
                     continue
-                xs, ys = zip(*pts)
+                # Bursty loss sits at its mean rate on the x-axis but is a different
+                # channel: draw it as a lone marker, not on the random-loss line.
+                lone = [(x, y) for x, label, y in pts if label.startswith("bursty")]
+                pts = [(x, y) for x, label, y in pts if not label.startswith("bursty")]
+                xs, ys = zip(*pts) if pts else ((), ())
                 if by_design:
                     color, style = DESIGN_SERIES[design], "-"
                     name = DESIGN_LABEL[design]
                 else:
                     color, style = SERIES[dataset], ("-" if design == designs[0] else (0, (1, 2)))
                     name = DATASET_LABEL[dataset] + ("" if not extra else f", {design}")
-                ax.plot(xs, ys, linestyle=style, color=color, linewidth=2, solid_capstyle="round",
-                        marker="o" if design == designs[0] else "s", markersize=8,
-                        markeredgecolor=SURFACE, markeredgewidth=2, label=name)
-                ax.annotate(f"{ys[-1]:.0f}", (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
-                            va="center", color=INK_2, fontsize=9)
+                marker = "o" if design == designs[0] else "s"
+                if xs:
+                    ax.plot(xs, ys, linestyle=style, color=color, linewidth=2, solid_capstyle="round",
+                            marker=marker, markersize=8, markeredgecolor=SURFACE, markeredgewidth=2, label=name)
+                    ax.annotate(f"{ys[-1]:.0f}", (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
+                                va="center", color=INK_2, fontsize=9)
+                for x, y in lone:
+                    ax.plot([x], [y], linestyle="none", color=color, marker=marker, markersize=8,
+                            markeredgecolor=SURFACE, markeredgewidth=2, label=None if xs else name)
         ticks = sorted({x_of(group, r["value"]) for r in rows} | {x_of(_overlay_group(group), r["value"]) for r in extra or []})
         ax.set_xticks([t[0] for t in ticks])
         ax.set_xticklabels([t[1] if group in ("hardware", "onboard")

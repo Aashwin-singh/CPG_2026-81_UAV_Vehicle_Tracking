@@ -310,6 +310,26 @@ with a GPU). The network costs more than UAV compute: a ~75-packet frame is
 lost to any single lost packet, and each lost or late reply stalls the UAV for
 the full deadline.
 
+### Full sweep, both datasets (val, 24 configurations)
+
+Same setting, `configs/sweeps/edge_ground_val.json`, 0 cache misses. HOTA:
+
+| Configuration | UAVDT | VisDrone |
+|---|---:|---:|
+| Split, GPU UAV | 39.7 | 33.0 |
+| Split, 4 CPU cores (base) | 37.5 | 30.8 |
+| Split, 1 CPU core | 32.3 | 14.2 |
+| Onboard, GPU UAV | **42.5** | **40.8** |
+| Onboard, 4 CPU cores | 20.4 | 18.9 |
+| 50 ms one-way delay | 25.6 | 0.5 |
+| 20 Mbit/s uplink | 35.6 | 12.8 |
+| 0.5% packet loss | 26.7 | 10.1 |
+| 250 ms deadline | 36.8 | 31.0 |
+
+VisDrone frames are about twice the size of UAVDT's (~180 packets), so
+bandwidth, delay and loss hurt it far more. The deadline has to cover frame
+size / bandwidth + delay + ground compute.
+
 ## 6c. Forward error correction on the detection link (UAVDT val, offline)
 
 Reed-Solomon parity added to each detection frame (`--fec`); any k of the
@@ -330,6 +350,19 @@ isolate *which detections arrived*; the real-time stall effect needs the
 
 With FEC on, the tracking output on a perfect link and at 2% loss is
 byte-identical to the lossless run.
+
+**Real time** (the 6b setting: 4-core CPU UAV, 10 ms, 50 Mbit/s, 150 ms deadline):
+
+| Link loss, each way | HOTA, no FEC | HOTA, 10% FEC | Replies on time (no FEC -> FEC) |
+|---|---:|---:|---|
+| none | 36.3 | 36.0 | 100% -> 100% |
+| 0.5% | 25.1 | **36.6** | 71% -> 100% |
+| 2% | 8.2 | **36.6** | 19% -> 100% |
+| 5% | 2.6 | **35.5** | 1% -> 98% |
+| bursty (GE 1% / 25%) | 15.3 | 31.5 (20% FEC: **33.9**) | 42% -> 84% (93%) |
+
+FEC costs 0.3 HOTA and 5 ms RTT on a clean link. Under bursty loss with FEC, a
+100 ms deadline beats 150 ms by 1.1 HOTA. Two FEC runs replay byte-identically.
 
 ## 7. Parameters the paper does not specify
 
@@ -357,8 +390,8 @@ embedding dim 16, SSI 64×64.
 | Phases 1–5, 7–11 | Complete, verified, committed |
 | Phase 6 (MSFP) | Not implemented — `mamba-ssm` PyPI sdist ships without its CUDA sources |
 | Adaptive process noise (SAKF-RCE) | Not implemented — ruled out by §4.2: only 5.9/17.9 % of ID switches are association failures, and those occur at ~0.03 box-heights displacement |
-| Unit tests | 200 passing |
-| Forward error correction (edge/ground link) | Implemented and verified offline (§6c); real-time sweep `configs/sweeps/fec_val.json` not yet run |
+| Unit tests | 208 passing |
+| Forward error correction (edge/ground link) | Implemented; verified offline and in real time (§6c) |
 | Splits held out | Test split used once, after config was frozen on val |
 
 ### Deviations from the paper
