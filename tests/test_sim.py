@@ -43,21 +43,25 @@ class HardwareSpecTests(unittest.TestCase):
     def test_cpu_cap_holds_in_a_child_process(self) -> None:
         # Four GIL-free busy threads would use ~4 cores; capped at 0.5 they must
         # not get far past it. Upper bound only, so background load cannot
-        # make this flaky.
+        # make this flaky. Window and tolerance from scripts/measure_cpu_cap.py
+        # (2026-10-25, 10 trials per cell): Windows lets a capped job burst at
+        # first, so over 1.5 s the average reached 1.64x the cap (the old 1.4x
+        # limit failed about 1 run in 6); over 3 s the worst of 10 was 1.27x,
+        # steady state 1.07x. A broken cap measures 7.9x.
         code = (
             "import hashlib,threading,time,psutil\n"
             "from jmdst.sim import EdgeHardware, apply_edge_hardware\n"
             "apply_edge_hardware(EdgeHardware(cpu_cores=0.5))\n"
             "buf=bytes(32<<20); p=psutil.Process(); c0=sum(p.cpu_times()[:2]); t0=time.perf_counter()\n"
             "def w():\n"
-            "    while time.perf_counter()-t0<1.5: hashlib.sha256(buf).digest()\n"
+            "    while time.perf_counter()-t0<3.0: hashlib.sha256(buf).digest()\n"
             "ts=[threading.Thread(target=w) for _ in range(4)]; [t.start() for t in ts]; [t.join() for t in ts]\n"
             "print((sum(p.cpu_times()[:2])-c0)/(time.perf_counter()-t0))\n"
         )
         root = Path(__file__).resolve().parents[1]
         out = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertLess(float(out.stdout.strip().splitlines()[-1]), 0.5 * 1.4)
+        self.assertLess(float(out.stdout.strip().splitlines()[-1]), 0.5 * 1.5)
 
 
 class CameraFeedTests(unittest.TestCase):
