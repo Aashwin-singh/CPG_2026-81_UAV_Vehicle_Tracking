@@ -6,6 +6,171 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## Asynchronous detection in real time: from a loss to a win (2026-10-25)
+
+Three real-time sweeps (val, both datasets, modelled ground, 0 cache misses,
+idle machine): `configs/sweeps/async_val.json`, `async_tt_val.json`,
+`async_auto_val.json` -> `outputs/sim/sweep_async*`. Synchronous baselines
+from the same day.
+
+**1. As first built, async lost everywhere on a fast link.** UAVDT / VisDrone
+HOTA, 10 ms each way:
+
+| UAV | synchronous | async tau 3 | async tau 1 | async tau 1, coast |
+|---|---|---|---|---|
+| GPU | 39.7 / 34.4 | 37.4 / 26.7 | 37.0 / 28.7 | 26.8 / 10.3 |
+| 4 E-cores | 36.6 / 31.3 | 33.2 / 19.0 | 27.2 / 12.8 | 12.6 / 9.2 |
+
+On the GPU UAV, async removed frame skipping entirely (100% / 84% of camera
+frames processed vs 85% / 57%), yet lost what the offline "2 frames late" run
+predicted.
+
+**2. Diagnosis: the tracker's rules assumed the wrong gap.** With `--tau 1` the
+tracker confirms after 2 frames and IoU-matches only tracks updated within
+2 frames. But with async the real gap between applied detections is the round
+trip (3-5 camera frames). Tracks fell out of matching and came back under new IDs.
+Coast replay made it worse, because coasting does not update tracks. New
+`--track-tau` decouples the rules from the request schedule. Offline (async
+tau 1, replies 2 frames late), coast replay with the default rules scored
+10.6 / 11.9; with `--track-tau 3`, **43.9 / 48.2**. With matched rules, async tau 1 at
+latency L is the same schedule as async tau L + 1. The outputs come out identical,
+which is a consistency check.
+
+**3. Fixed values fit some setups, not others** (real time, coast replay):
+`--track-tau 3` on the GPU UAV gave UAVDT 43.5 (+3.8 over synchronous) but
+VisDrone 30.3. `--track-tau 4` gave 43.1 / **36.8**. On the 4-core UAV, 2 and 3 were too
+small (VisDrone 9.6, 11.2): skipped camera frames age tracks too. So the gap
+depends on round trip, frame size and edge speed.
+
+**4. `--track-tau auto`**: the tracker measures the gap (camera frames between
+consecutive applied detections, skipped frames included) and sets its rules
+from the 90th percentile of the last 12 gaps. It starts at 3 and is re-applied
+after every rewind. Chosen values: UAVDT 2-4, VisDrone 3-8 (14 on a 4-core
+UAV for the 2688x1512 sequence), 9-17 at 100 ms delay. Result, async tau 1
+(a new request as soon as the previous reply lands), coast replay, auto:
+
+| UAV, link (each way) | synchronous | **async, auto** | change |
+|---|---:|---:|---:|
+| GPU, 10 ms | 39.7 / 34.4 | **43.2 / 38.4** | +3.5 / +4.0 |
+| GPU, 50 ms | 28.4 / 1.1 | **37.6 / 33.4** | +9.2 / +32.3 |
+| GPU, 100 ms | 0.0 / 0.0 | **31.4 / 27.1** | from nothing |
+| 4 E-cores, 10 ms | 36.6 / 31.3 | **37.7 / 31.5** | +1.1 / +0.2 |
+| 4 E-cores, 50 ms | 27.6 / 0.9 | **34.2 / 28.2** | +6.6 / +27.3 |
+| 4 E-cores, 100 ms | 0.0 / 0.0 | **28.6 / 23.0** | from nothing |
+| 4 E-cores, 2% loss + 10% FEC | 36.6 / — | 37.0 / 29.4 | |
+| *onboard GPU (full sweep, no network)* | *42.5 / 40.8* | | |
+
+* **Async + auto beats synchronous in every setting**, slightly on a fast
+  link with a CPU UAV and by a lot once the link is slow. Synchronous
+  offloading collapses when the round trip exceeds its deadline. Async keeps
+  working: its deadline only bounds how old a reply may be (400 ms), and
+  97-99% of replies were usable even at 100 ms each way.
+* On UAVDT the GPU split design now **beats running YOLO onboard** (43.2 vs
+  42.5); on VisDrone onboard still wins (40.8 vs 38.4).
+* **Coast replay beats the exact replay in real time too** (GPU, auto:
+  43.2 / 38.4 vs 36.9 / 28.0), and it is cheaper. For the few frames after a
+  detection, Kalman extrapolation from the detection gives better tracks than
+  FELNet's refinements. That questions the tracking branch itself; tested next
+  (proposed: a synchronous run with Kalman-only tracking frames).
+
+Caveats: one run per configuration (run-to-run noise ~0.5-1 HOTA on UAVDT);
+async runs cannot be replay-verified yet (`verify_realtime_replay.py` refuses
+them). Exactness of the replay mechanism is shown offline instead: 13/13
+synchronous outputs unchanged, and 4,295 / 4,295 frames identical with replies
+0 frames late after the auto-tau change.
+
+## The flaky CPU-cap test: measured, then fixed (2026-10-25)
+
+`test_sim.HardwareSpecTests.test_cpu_cap_holds_in_a_child_process` failed
+about 1 run in 6. New `scripts/measure_cpu_cap.py` measures a fully busy child
+(4 threads) under the edge's Job Object cap, 10 trials per cell, idle
+machine. Ratio = cores used / cap (`outputs/cpu_cap_measurement.json`):
+
+| cap | window | mean | p90 | worst | steady state (after 0.5 s) |
+|---:|---:|---:|---:|---:|---:|
+| 0.5 | 0.5 s | 1.53 | 1.67 | 1.95 | 1.30 |
+| 0.5 | **1.5 s (old test)** | 1.35 | 1.56 | **1.64** | 1.25 |
+| 0.5 | **3 s (new test)** | 1.17 | 1.23 | **1.27** | 1.07 |
+| 0.5 | 6 s | 1.10 | 1.16 | 1.17 | 1.07 |
+| 1 | 3 s | 1.13 | 1.15 | 1.15 | 1.02 |
+| 2 | 3 s | 1.09 | 1.10 | 1.10 | 0.92 |
+| no cap | 1.5 s | 3.97 cores (7.9x a 0.5 cap) | | | |
+
+Windows lets a capped job **burst at first**, then holds it near the cap
+(steady state within 2-7%, except 25% at 0.5 cores over 1.5 s). Over the test's
+1.5 s window the average reached 1.64x the cap against a 1.4x limit, so the test
+measured the burst, not our code. **New test: 3 s window, 1.5x limit**: worst
+observed 1.27x (18% headroom), while a broken cap (7.9x) still fails it
+clearly. Before: 9/10 passes in a row; after: **20/20**.
+
+Consequence for the edge model: a fractional `--edge-cpu-cores` budget is
+generous by ~10-35% over the first seconds and by 2-7% after. The sweeps use
+core affinity (`--edge-cpus 16-19`), a hard limit, so their results are
+unaffected.
+
+## Asynchronous detection: submit, keep tracking, rewind + replay (2026-10-25)
+
+**From today the paper's Algorithm 1 no longer constrains the design** (the
+user's decision); this is the first of our own ideas. Synchronous offloading
+makes the UAV wait a whole round trip on every detection frame, and the
+camera moves on meanwhile: the split GPU UAV processed only 84% (UAVDT) /
+56% (VisDrone) of camera frames in the full sweep.
+
+**Design** (`JMDSTTracker(async_detection=True)`, `--async`). The detector is
+an `AsyncDetector`: `submit(image)` returns at once, `poll()` hands back
+finished requests. A detection frame takes a snapshot of the tracker state
+(after CMC, before its branch), submits, and runs the tracking branch as if
+no detection were due. Later frames (image, CMC warp, skipped camera frames)
+go into a journal. When the reply lands, the tracker **rewinds** to the
+snapshot, runs the detection branch with the reply *on the frame it was taken
+from*, and **replays** the journal up to now: the tracking branch on each cached
+frame (`--replay full`), or Kalman coasting only (`--replay coast`). Replies may
+arrive out of order. A later request's snapshot is re-taken during a replay,
+and its result re-applied. `--max-in-flight` caps outstanding requests; at
+tau = 1 with one in flight, the edge asks for a new detection as soon as the
+previous reply is back. In async mode `--deadline-ms` only bounds how old a
+reply may be. `RemoteDetector` gained `submit` / `poll`; the synchronous
+`__call__` shares the sending code unchanged. Offline stand-in:
+`FrameDelayedDetector` (replies N processed frames late, deterministic) via
+`run_jmdst.py --async --async-latency N`.
+
+**Verification.**
+* 11 new tests: exactness against the synchronous tracker on moving targets
+  with real CMC warps (latency 0-3, tau 3-5), lost replies = synchronous
+  fallback, replies out of order with two in flight, skipped camera frames,
+  the in-flight cap, bookkeeping, and `submit`/`poll` over real sockets
+  (round trip, lost, late). 219 tests pass.
+* **Synchronous default unchanged**: full val shipping config, 13/13
+  sequences byte-identical to `outputs/p6_clamp`.
+* **Replay exact on real data**: with replies 0 / 1 frame late at tau = 3, every
+  frame after a reply was folded in is byte-identical to the synchronous run:
+  4,295 / 4,295 and 2,145 / 2,145 frames (both datasets' val). At 2 frames late
+  no frame qualifies (each reply lands on the next detection frame).
+
+**Offline accuracy** (no clock, so this measures only the cost of a *late*
+reply; synchronous offline is the ideal, an instant free detector):
+
+| configuration | frames detected | UAVDT HOTA | VisDrone HOTA |
+|---|---:|---:|---:|
+| synchronous tau 3 (shipping) | 33% | **46.6** | **51.8** |
+| async tau 3, reply 0 frames late | 33% | 44.3 | 48.8 |
+| async tau 3, 1 frame late | 33% | 42.5 | 46.4 |
+| async tau 3, 2 frames late | 33% | 40.6 | 43.9 |
+| async tau 3, 2 frames late, coast replay | 33% | 43.9 | 48.2 |
+| async tau 1, 1 / 2 / 3 frames late | 50 / 33 / 25% | 43.1 / 39.8 / 36.3 | 47.6 / 43.1 / 37.8 |
+
+Each frame of latency costs ~2 HOTA offline: no displayed frame ever carries a
+fresh detection. **Unexpected: coast replay beats the exact replay at 2 frames
+late** (+3.3 UAVDT, +4.3 VisDrone), while also being cheaper (no FELNet in
+replay). Not yet explained. A candidate: tracks created at the replayed
+detection frame are not updated while coasting, so they confirm later and emit
+fewer false positives. Offline numbers cannot show async's real gain (no
+stall), so the real-time sweep is the test: `configs/sweeps/async_val.json`.
+
+Smoke test, real time (M0203, 150 frames, 4-core CPU UAV, async tau 1): 48
+requests over 101 processed frames (one per round trip, RTT p50 67 ms), 47 ok,
+1 still in flight at the end, 99 frames replayed.
+
 ## Adaptive detection, phases B + C: the tau curve and the signal oracle (2026-10-22)
 
 **Phase B, the baseline curve** (shipping config, offline, val, idle machine;

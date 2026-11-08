@@ -15,7 +15,10 @@ single-target network (FELNet). On top of that base we added:
 - an edge/ground deployment simulation: an emulated radio link (delay,
   bandwidth, loss), onboard-compute limits, a real-time camera with
   streaming evaluation, and per-frame network telemetry;
-- Reed-Solomon forward error correction on the detection link (`--fec`).
+- Reed-Solomon forward error correction on the detection link (`--fec`);
+- asynchronous detection on the UAV (`--async`): send, keep tracking, fold
+  the reply in later by rewind and replay, with tracker rules that follow the
+  measured gap (`--track-tau auto`).
 
 Results: `RESULTS_SUMMARY.md`. Architecture: `ARCHITECTURE.md`. Plans for the
 next stages: `docs/framework_adaptive_detection.md` (content-driven detection

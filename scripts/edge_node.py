@@ -327,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[edge] tau={args.tau}: 1 frame in {args.tau} is sent to the ground, the rest are tracked locally. "
           + (f"Real time: camera at {args.camera_fps:g} fps, newest frame wins." if args.realtime
              else "Offline: every frame is processed."), flush=True)
+    if args.async_detection and args.detector == "onboard":
+        raise SystemExit("--async needs --detector ground: the onboard detector is synchronous")
     if args.detector == "onboard":
         if not args.yolo:
             raise SystemExit("--detector onboard needs --yolo (the edge runs the detector itself)")
@@ -346,7 +348,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[edge] ground ready: {info}. codec={args.codec}"
               + (f" q{args.jpeg_quality}" if args.codec == "jpeg" else "")
               + f", deadline {args.deadline_ms:.0f} ms"
-              + (f", FEC {100 * args.fec:g}% parity" if args.fec else ", no FEC"), flush=True)
+              + (f", FEC {100 * args.fec:g}% parity" if args.fec else ", no FEC")
+              + (f"; ASYNC detection (up to {args.max_in_flight} in flight, {args.replay} replay)"
+                 if args.async_detection else "; synchronous detection"), flush=True)
 
     warm_ms = warm_up(localizer, remote if isinstance(remote, OnboardDetector) else None)
     print(f"[edge] models warmed up before the camera starts ({warm_ms:.0f} ms)", flush=True)
@@ -388,7 +392,9 @@ def main(argv: list[str] | None = None) -> int:
                 exchanges = remote.exchanges[seq_first:]
                 outcomes = {k: sum(e.outcome == k for e in exchanges) for k in ("ok", "lost", "late")}
                 rtts = [e.rtt_ms for e in exchanges if e.outcome == "ok"]
-                stats.update({"frames": n_frames, "outcomes": outcomes, "detection_frames": len(exchanges)})
+                stats.update({"frames": n_frames, "outcomes": outcomes, "detection_frames": len(exchanges),
+                              "async_results": jmdst.async_results, "replayed_frames": jmdst.replayed_frames,
+                              "track_tau_final": jmdst.tracker.tau})
                 per_seq[job.name] = {k: v for k, v in stats.items() if k != "latency_ms"}
                 pace = (f"processed {stats['processed']}/{n_frames} ({stats['skipped']} skipped), "
                         f"latency p50 {_pct(stats['latency_ms'], 50)} p95 {_pct(stats['latency_ms'], 95)} ms"
@@ -433,6 +439,9 @@ def main(argv: list[str] | None = None) -> int:
                 "rtt_ms": {"p50": float(np.percentile(rtts, 50)), "p95": float(np.percentile(rtts, 95))} if rtts else None,
                 "detector": args.detector, "codec": args.codec, "deadline_ms": args.deadline_ms,
                 "fec": args.fec if args.detector == "ground" else None,
+                "async": args.async_detection, "max_in_flight": args.max_in_flight if args.async_detection else None,
+                "replay": args.replay if args.async_detection else None,
+                "replayed_frames": sum(s.get("replayed_frames", 0) for s in per_seq.values()),
                 "sequences": per_seq,
             }
             if args.realtime:

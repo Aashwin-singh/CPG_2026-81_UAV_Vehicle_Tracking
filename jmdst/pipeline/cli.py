@@ -17,6 +17,10 @@ from jmdst.tracking import CameraMotionCompensator
 from .jmdst import ConfirmedOutput, Detector, JMDSTTracker, Localizer
 
 
+def _int_or_auto(text: str) -> int | str:
+    return "auto" if text == "auto" else int(text)
+
+
 def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
     """Detector post-processing and tracker options (paper defaults)."""
 
@@ -74,6 +78,18 @@ def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
             "The paper specifies no Kalman internals, so this is an opt-in improvement."
         ),
     )
+    asy = parser.add_argument_group("asynchronous detection (our extension; see jmdst/pipeline/jmdst.py)")
+    asy.add_argument("--async", dest="async_detection", action="store_true",
+                     help="Do not wait for detections: submit, keep tracking, and when the reply lands rewind to "
+                          "its frame, apply it there and replay the cached frames up to now.")
+    asy.add_argument("--max-in-flight", type=int, default=1,
+                     help="Detection requests allowed in the air at once (a due detection is skipped beyond it).")
+    asy.add_argument("--track-tau", type=_int_or_auto, default=None,
+                     help="Detection interval the tracker's rules assume (confirm after N = track-tau + 1 frames; "
+                          "IoU matching of tracks updated within track-tau + 1 frames). Default: --tau. With --async "
+                          "the real gap is the round trip, not the requested interval: give it, or 'auto' to measure it.")
+    asy.add_argument("--replay", default="full", choices=["full", "coast"],
+                     help="Replay cached frames with the tracking branch (full: exact) or Kalman coasting (coast: cheaper).")
     parser.add_argument(
         "--nsa-tracking",
         action="store_true",
@@ -106,6 +122,9 @@ def tracker_from_args(args: argparse.Namespace, detector: Detector, localizer: L
 
     return JMDSTTracker(
         detector, localizer, tau=args.tau, record_schedule=record_schedule,
+        async_detection=getattr(args, "async_detection", False),
+        max_in_flight=getattr(args, "max_in_flight", 1), replay=getattr(args, "replay", "full"),
+        track_tau=getattr(args, "track_tau", None),
         max_cosine_distance=args.max_cosine_distance,
         use_appearance=not args.no_appearance,
         use_nsa=args.nsa,

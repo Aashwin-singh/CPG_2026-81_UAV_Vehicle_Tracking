@@ -1,0 +1,26 @@
+{
+  "description": "Async detection with --track-tau auto (the tracker's rules follow the measured gap between applied detections), real time, val, both datasets (~45 min, idle machine). Asks for a detection as soon as the previous reply is back (tau 1, one in flight), coast replay unless named. Synchronous rows at the same delays for a same-day comparison.",
+  "datasets": ["uavdt", "visdrone"],
+  "split": "val",
+  "yolo": "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt",
+  "felnet": "outputs/felnet_runs/full_run/best.pt",
+  "ground_cache": "outputs/sim/detcache/val_jpeg90.npz",
+  "host_cpus": "0-15",
+  "edge_common": ["--conf", "0.55", "--no-appearance", "--nsa", "--cmc", "--byte", "--byte-low-conf", "0.4",
+                  "--codec", "jpeg", "--jpeg-quality", "90", "--realtime", "--camera-fps", "30"],
+  "edges": {
+    "gpu_auto":      ["--device", "cuda", "--async", "--tau", "1", "--replay", "coast", "--track-tau", "auto"],
+    "gpu_auto_full": ["--device", "cuda", "--async", "--tau", "1", "--replay", "full", "--track-tau", "auto"],
+    "e4_auto":       ["--device", "cpu", "--edge-cpus", "16-19", "--async", "--tau", "1", "--replay", "coast", "--track-tau", "auto"],
+    "gpu":           ["--device", "cuda"],
+    "e4":            ["--device", "cpu", "--edge-cpus", "16-19"]
+  },
+  "base": {"edge": "gpu_auto", "detector": "ground", "delay_ms": 10, "rate_mbit": 50, "loss": "", "deadline_ms": 400},
+  "groups": {
+    "design":        {"vary": "edge", "values": ["gpu_auto", "gpu_auto_full", "e4_auto"]},
+    "latency_gpu":   {"vary": "delay_ms", "values": [50, 100]},
+    "latency_e4":    {"vary": "delay_ms", "values": [50, 100], "set": {"edge": "e4_auto"}},
+    "sync_gpu":      {"vary": "delay_ms", "values": [50, 100], "set": {"edge": "gpu", "deadline_ms": 150}},
+    "loss_fec":      {"vary": "loss", "values": ["2%"], "set": {"edge": "e4_auto", "fec": 0.1}}
+  }
+}

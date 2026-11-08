@@ -22,12 +22,36 @@ testable without YOLO/FELNet:
         only the embedding; the tracking branch uses all three.
 
 See jmdst.pipeline.models for the real YOLO/FELNet-backed implementations.
+
+Asynchronous detection (``async_detection=True``)
+-------------------------------------------------
+Our own departure from the paper's synchronous loop, for the edge/ground
+deployment, where waiting for a detection reply stalls the UAV for a whole
+round trip. The detector is then an ``AsyncDetector``: ``submit(image)``
+sends a frame and returns at once, ``poll()`` hands back finished requests.
+
+* A detection frame **submits** and then runs the tracking branch at once, as
+  if no detection were due. A snapshot of the tracker state is taken first,
+  and every later frame (image, CMC warp, skips) is kept in a journal.
+* When a reply arrives, the tracker **rewinds** to that frame's snapshot,
+  runs the detection branch with the reply *on the frame it was taken from*,
+  then **replays** the journal up to now: the tracking branch on each cached
+  frame (``replay="full"``), or Kalman coasting only (``replay="coast"``).
+* With ``replay="full"`` the state after catching up is exactly the state a
+  zero-latency detector would have produced. Only the outputs of the frames
+  shown while the reply was in flight differ. Unit-tested, and checked on real
+  data with a frame-delayed local detector.
+* A lost or late reply (``None`` from ``poll``) changes nothing: those frames
+  were already tracked. ``max_in_flight`` caps requests in the air; a due
+  detection while the cap is reached is not sent.
 """
 
 from __future__ import annotations
 
+import copy
+from collections import deque
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Callable, Hashable, Protocol, Sequence
 
 import numpy as np
 
@@ -37,6 +61,32 @@ from .schedule import NEVER, DetectionScheduler, FixedInterval, FrameContext
 
 Detector = Callable[[object], Sequence[tuple[np.ndarray, float]] | None]
 Localizer = Callable[[object, Sequence[np.ndarray]], Sequence[tuple[np.ndarray, np.ndarray, float]]]
+
+
+class AsyncDetector(Protocol):
+    """A detector that does not block: submit now, collect the result later."""
+
+    def submit(self, image: object) -> Hashable: ...
+
+    def poll(self) -> list[tuple[Hashable, Sequence[tuple[np.ndarray, float]] | None]]:
+        """Finished requests since the last poll: (key, detections), or (key, None) if lost/late."""
+        ...
+
+
+@dataclass
+class _Event:
+    """One journal entry for replay: a processed frame or a skipped camera frame."""
+
+    kind: str  # "frame" | "skip"
+    frame_index: int = -1
+    image: object = None
+    image_size: tuple[float, float] | None = None
+    warp: np.ndarray | None = None
+
+
+AUTO_TRACK_TAU_START = 3  # rules before enough gaps are measured (Algorithm 1's tau)
+AUTO_TRACK_TAU_MIN_GAPS = 3
+AUTO_TRACK_TAU_WINDOW = 12  # recent gaps the percentile is taken over
 
 
 @dataclass
@@ -81,6 +131,10 @@ class JMDSTTracker:
         byte_iou_distance: float = 0.5,
         scheduler: DetectionScheduler | None = None,
         record_schedule: bool = False,
+        async_detection: bool = False,
+        max_in_flight: int = 1,
+        replay: str = "full",
+        track_tau: int | str | None = None,
     ) -> None:
         # With BYTE on, the detector is configured to emit boxes down to the
         # LOW threshold and this class splits them: >= byte_conf_high behaves
@@ -101,8 +155,18 @@ class JMDSTTracker:
         # warp is applied to all track states before predict/associate, so
         # Kalman state and incoming detections share a coordinate frame.
         self.cmc = cmc
+        # The tracker's own rules assume detections every `tau` frames:
+        # confirmation after tau + 1 present frames, IoU-stage and expansion
+        # gating at time since update <= tau + 1. `track_tau` decouples them
+        # from the request schedule; with async detection the real gap between
+        # detections is the round trip, not the requested interval. "auto"
+        # measures that gap (async only) and follows it; see _follow_gap.
+        if track_tau == "auto" and not async_detection:
+            raise ValueError("track_tau='auto' needs async_detection (the synchronous gap is tau itself)")
+        self.auto_track_tau = track_tau == "auto"
+        rules_tau = AUTO_TRACK_TAU_START if self.auto_track_tau else (tau if track_tau is None else int(track_tau))
         self.tracker = Tracker(
-            tau=tau, d=d, c1=c1, i1=i1, i2=i2,
+            tau=rules_tau, d=d, c1=c1, i1=i1, i2=i2,
             max_cosine_distance=max_cosine_distance, max_age=max_age,
             use_appearance=use_appearance, use_nsa=use_nsa,
             use_byte=use_byte, byte_iou_distance=byte_iou_distance,
@@ -117,6 +181,25 @@ class JMDSTTracker:
         self._last_request: int | None = None  # processed-frame index of the last detection request
         self._last_result: int | None = None  # ... of the last frame that got detections
         self._last_tracking_conf: list[float] = []  # FELNet confidences, last tracking frame's base targets
+        # Asynchronous detection (see module docstring).
+        if replay not in ("full", "coast"):
+            raise ValueError(f"replay must be 'full' or 'coast', not {replay!r}")
+        if max_in_flight < 1:
+            raise ValueError("max_in_flight must be at least 1")
+        self.async_detection = async_detection
+        self.max_in_flight = max_in_flight
+        self.replay = replay
+        self._pending: dict[Hashable, int] = {}  # request key -> frame index it was taken on
+        self._journal: list[_Event] = []  # events from the oldest pending request's frame on
+        self._snapshots: dict[int, tuple] = {}  # frame index -> state before that frame's branch
+        self._results: dict[int, list] = {}  # frame index -> detections received, kept while replayable
+        self._steps = 0  # camera frames seen (processed + skipped): each ages every track by one
+        self._request_step: dict[int, int] = {}  # frame index -> step it was submitted at
+        self._last_applied_step: int | None = None
+        self._gaps: deque[int] = deque(maxlen=AUTO_TRACK_TAU_WINDOW)  # steps between applied detections
+        self.async_results = 0  # replies applied
+        self.replayed_frames = 0  # frames re-run by rewinds, in total
+        self.last_replayed = 0  # ... by the rewind at the current frame
 
     # -- public API ---------------------------------------------------------
 
@@ -133,9 +216,15 @@ class JMDSTTracker:
 
         self.tracker.predict()
         self.skipped_frames += 1
+        self._steps += 1
+        if self.async_detection and self._pending:
+            self._journal.append(_Event("skip"))
 
     def process_frame(self, image: object, image_size: tuple[float, float]) -> list[ConfirmedOutput]:
         """Process one frame; return its confirmed-state tracklet outputs."""
+
+        if self.async_detection:
+            return self._process_frame_async(image, image_size)
 
         # Camera motion compensation runs first, on every frame, so that both
         # branches see track states already aligned to this frame. Must precede
@@ -173,6 +262,122 @@ class JMDSTTracker:
                                         "branch": self.last_branch, **row})
         self.frame_index += 1
         return self._confirmed_outputs()
+
+    # -- asynchronous detection -------------------------------------------------
+
+    def _process_frame_async(self, image: object, image_size: tuple[float, float]) -> list[ConfirmedOutput]:
+        self._steps += 1
+        warp = self.cmc.estimate(image) if self.cmc is not None else None
+        # Fold in replies first: this may rewind and replay up to the previous
+        # frame, so this frame's warp is applied to the corrected state.
+        self._absorb(self.detector.poll())
+        if warp is not None:
+            self.cmc.apply(self.tracker.tracks, warp)
+
+        ctx = self._context(warp)
+        detect = self.scheduler.should_detect(ctx, image) and len(self._pending) < self.max_in_flight
+        if detect:
+            self._snapshots[self.frame_index] = self._capture()
+            self._pending[self.detector.submit(image)] = self.frame_index
+            self._request_step[self.frame_index] = self._steps
+            self._last_request = self.frame_index
+        if self._pending:  # replayable from the oldest pending request on
+            self._journal.append(_Event("frame", self.frame_index, image, image_size, warp))
+        self.last_branch = "submit" if detect else "track"
+        self._tracking_frame(image, image_size)
+        if self.record_schedule:
+            row = ctx.row()
+            self.schedule_trace.append({"frame_index": row.pop("frame_index"), "decision": int(detect),
+                                        "branch": self.last_branch, **row})
+        self.frame_index += 1
+        return self._confirmed_outputs()
+
+    def _capture(self) -> tuple:
+        return copy.deepcopy(self.tracker), list(self._last_tracking_conf)
+
+    def _absorb(self, finished) -> None:
+        self.last_replayed = 0
+        earliest = None
+        applied = []
+        for key, detections in finished:
+            frame = self._pending.pop(key, None)
+            if frame is None:
+                continue  # not ours, or already given up on
+            step = self._request_step.pop(frame, None)
+            if detections is None:
+                self.unavailable_detection_frames += 1
+                continue
+            self._results[frame] = list(detections)
+            self.async_results += 1
+            applied.append(step)
+            earliest = frame if earliest is None else min(earliest, frame)
+        if earliest is not None:
+            self._rewind_and_replay(earliest)
+        if self.auto_track_tau:
+            self._follow_gap(applied)
+        self._prune()
+
+    def _follow_gap(self, applied_steps: list[int | None]) -> None:
+        """track_tau='auto': set the tracker's rules from the measured gap.
+
+        The gap is the number of camera frames between consecutive applied
+        detections -- what a track's time-since-update reaches before the next
+        detection can match it. Rules follow its 90th percentile over the last
+        few gaps: IoU gating then admits tracks up to gap + 1 frames stale, and
+        confirmation needs gap + 1 present frames. Re-applied after every
+        rewind, since a restored snapshot carries the value it was taken with.
+        """
+
+        for step in sorted(s for s in applied_steps if s is not None):
+            if self._last_applied_step is not None and step > self._last_applied_step:
+                self._gaps.append(step - self._last_applied_step)
+            self._last_applied_step = step if self._last_applied_step is None else max(self._last_applied_step, step)
+        if len(self._gaps) >= AUTO_TRACK_TAU_MIN_GAPS:
+            self._auto_tau = max(1, int(np.ceil(np.percentile(self._gaps, 90))))
+        value = getattr(self, "_auto_tau", AUTO_TRACK_TAU_START)
+        self.tracker.tau = value
+        self.tracker.confirm_hits = value + 1
+
+    def _rewind_and_replay(self, start: int) -> None:
+        live_index = self.frame_index
+        tracker, conf = self._snapshots[start]
+        self.tracker = copy.deepcopy(tracker)  # the snapshot may be needed again
+        self._last_tracking_conf = list(conf)
+        first = next(i for i, e in enumerate(self._journal) if e.kind == "frame" and e.frame_index == start)
+        for event in self._journal[first:]:
+            if event.kind == "skip":
+                self.tracker.predict()
+                continue
+            self.frame_index = event.frame_index
+            if event.frame_index != start:
+                # The snapshot already holds the start frame's warp.
+                if event.warp is not None:
+                    self.cmc.apply(self.tracker.tracks, event.warp)
+                if event.frame_index in self._snapshots:  # a later request: re-take it on the corrected state
+                    self._snapshots[event.frame_index] = self._capture()
+            if event.frame_index in self._results:
+                self._detection_frame(event.image, self._results[event.frame_index])
+                latest = self._last_result if self._last_result is not None else -1
+                self._last_result = max(latest, event.frame_index)
+            elif self.replay == "full":
+                self._tracking_frame(event.image, event.image_size)
+            else:
+                self.tracker.predict()
+            self.last_replayed += 1
+        self.replayed_frames += self.last_replayed
+        self.frame_index = live_index
+
+    def _prune(self) -> None:
+        if not self._pending:
+            self._journal.clear()
+            self._snapshots.clear()
+            self._results.clear()
+            return
+        oldest = min(self._pending.values())
+        first = next(i for i, e in enumerate(self._journal) if e.kind == "frame" and e.frame_index == oldest)
+        del self._journal[:first]
+        self._snapshots = {f: v for f, v in self._snapshots.items() if f >= oldest}
+        self._results = {f: v for f, v in self._results.items() if f >= oldest}
 
     # -- branches -----------------------------------------------------------
 

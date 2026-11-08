@@ -10,7 +10,7 @@ this project. Read alongside:
 
 **Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
 blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-208 tests pass. Final held-out test results are in `project_log.md`.
+221 tests pass. Final held-out test results are in `project_log.md`.
 
 ---
 
@@ -88,7 +88,18 @@ regenerable. Only code is committed.
 | `jmdst/sim/hardware.py` | edge compute limits via one Windows Job Object: CPU hard cap, core affinity, memory; children break away | — |
 | `jmdst/sim/camera.py` | real-time camera (own process, shared-memory ring, seqlock) and `latest_finished` streaming scoring | — |
 | `jmdst/pipeline/cli.py` | tracker options shared by `run_jmdst.py` and `edge_node.py`, so both build an identical tracker | — |
+| `jmdst/pipeline/async_detectors.py` | `FrameDelayedDetector`: offline stand-in for a remote detector, results N processed frames late (deterministic) | — |
 | `jmdst/pipeline/schedule.py` | when to run the detection branch: `DetectionScheduler` seam, `FixedInterval(tau)` default (= Algorithm 1), per-frame `FrameContext` signals and trace | Algorithm 1 |
+
+**Asynchronous detection** (`--async`, our extension, 2026-10-25): the
+detector becomes an `AsyncDetector` (`submit` / `poll`; `RemoteDetector` and
+`FrameDelayedDetector` implement it). A detection frame submits and tracks at
+once; the reply is folded in later by rewinding to that frame's snapshot and
+replaying the journal (`replay="full"`: exact; `"coast"`: Kalman only).
+`--track-tau` sets the gap the tracker's rules assume (confirmation, IoU
+gating, expansion set) separately from the request schedule; `auto` measures
+the gap between applied detections. Best measured deployment setting:
+`--async --tau 1 --replay coast --track-tau auto` (RESULTS_SUMMARY §6d).
 
 `jmdst/pipeline/jmdst.py` takes `detector` and `localizer` as **injected
 callables**, so the branch logic is unit-testable with mocks and models are
@@ -186,13 +197,22 @@ plausible-looking but wrong numbers rather than a crash.
     ground must not mistake them for stragglers of the previous run.
     `scripts/fec_analysis.py` predicts frame survival per loss model; under
     bursty loss the two back-to-back reply copies are often lost together.
+17. **Async replay needs every journalled image to be a private copy.** The
+    journal holds the frames since the oldest pending request and re-runs
+    FELNet on them. If a frame source handed out views into a reused buffer,
+    replay would silently run on later pixels. `CameraFeed.take_newest`
+    copies out of shared memory (`bytes(...)`). Keep it that way, and copy in
+    any new source. `verify_realtime_replay.py` refuses `--async` runs: it
+    cannot reconstruct when each reply was applied. Async exactness is
+    checked offline instead (`run_jmdst.py --async --async-latency L` against
+    the synchronous run).
 
 ---
 
 ## Running things
 
 ```bash
-python -m unittest discover -s tests          # 208 tests; use discover, not -m unittest tests.x
+python -m unittest discover -s tests          # 221 tests; use discover, not -m unittest tests.x
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val

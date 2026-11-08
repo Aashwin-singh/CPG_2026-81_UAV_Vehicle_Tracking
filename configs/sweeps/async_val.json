@@ -1,0 +1,30 @@
+{
+  "description": "Asynchronous detection vs the synchronous split design (real time, val, both datasets, ~60 min, idle machine). Async submits a frame, keeps tracking, and folds the reply in by rewind + replay when it lands; its deadline (400 ms) only bounds how old a reply may be, so it costs no waiting. 'async_t1' asks for a new detection as soon as the previous reply is back (tau 1, one request in flight).",
+  "datasets": ["uavdt", "visdrone"],
+  "split": "val",
+  "yolo": "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt",
+  "felnet": "outputs/felnet_runs/full_run/best.pt",
+  "ground_cache": "outputs/sim/detcache/val_jpeg90.npz",
+  "host_cpus": "0-15",
+  "edge_common": ["--conf", "0.55", "--no-appearance", "--nsa", "--cmc", "--byte", "--byte-low-conf", "0.4",
+                  "--codec", "jpeg", "--jpeg-quality", "90", "--realtime", "--camera-fps", "30"],
+  "edges": {
+    "e4":             ["--device", "cpu", "--edge-cpus", "16-19"],
+    "e4_async":       ["--device", "cpu", "--edge-cpus", "16-19", "--async"],
+    "e4_async_t1":    ["--device", "cpu", "--edge-cpus", "16-19", "--async", "--tau", "1"],
+    "e4_async_t1_m2": ["--device", "cpu", "--edge-cpus", "16-19", "--async", "--tau", "1", "--max-in-flight", "2"],
+    "e4_async_t1_coast": ["--device", "cpu", "--edge-cpus", "16-19", "--async", "--tau", "1", "--replay", "coast"],
+    "gpu":            ["--device", "cuda"],
+    "gpu_async":      ["--device", "cuda", "--async"],
+    "gpu_async_t1":   ["--device", "cuda", "--async", "--tau", "1"],
+    "gpu_async_t1_coast": ["--device", "cuda", "--async", "--tau", "1", "--replay", "coast"]
+  },
+  "base": {"edge": "e4", "detector": "ground", "delay_ms": 10, "rate_mbit": 50, "loss": "", "deadline_ms": 150},
+  "groups": {
+    "sync":          {"vary": "edge", "values": ["e4", "gpu"]},
+    "async":         {"vary": "edge", "values": ["e4_async", "e4_async_t1", "e4_async_t1_m2", "e4_async_t1_coast", "gpu_async", "gpu_async_t1", "gpu_async_t1_coast"],
+                      "set": {"deadline_ms": 400}},
+    "latency_sync":  {"vary": "delay_ms", "values": [10, 50, 100]},
+    "latency_async": {"vary": "delay_ms", "values": [10, 50, 100], "set": {"edge": "e4_async_t1", "deadline_ms": 400}}
+  }
+}

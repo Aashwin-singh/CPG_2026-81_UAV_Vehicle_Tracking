@@ -53,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     args = edge_parser().parse_args(["--felnet", meta["felnet"], *meta["edge_args"]])
     if not args.realtime:
         raise SystemExit("not a --realtime run; compare offline runs with a plain diff instead")
+    if args.async_detection:
+        raise SystemExit("an --async run applies replies at the frame they arrived, which this replay does not "
+                         "reconstruct; check async runs with run_jmdst.py --async --async-latency instead")
     split_dir = run_root / cli.dataset / cli.split
     timing = json.loads((split_dir / "timing.json").read_text(encoding="utf-8"))
     if timing["outcomes"]["lost"] or timing["outcomes"]["late"]:

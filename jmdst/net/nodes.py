@@ -18,6 +18,11 @@ Every exchange is recorded on the edge as an ``Exchange`` with one clock's
 timestamps (edge send, ground arrival, ground compute, ground send, edge
 arrival), so uplink/downlink/RTT come straight from the record.
 
+``submit`` / ``poll`` are the non-blocking pair for asynchronous detection
+(``JMDSTTracker(async_detection=True)``): send and return at once, collect
+finished replies later. A request with no reply ``deadline_s`` after sending
+is reported lost; if its reply turns up afterwards it is recorded as late.
+
 With ``fec`` > 0 the edge adds Reed-Solomon parity datagrams to each request
 (``fec.py``), and the ground protects its reply with the same overhead the
 request carried, so one setting on the edge configures both directions.
@@ -141,6 +146,7 @@ class RemoteDetector:
         self._ids = itertools.count(1)
         self._reassembler = Reassembler()
         self._timed_out: dict[int, Exchange] = {}
+        self._inflight: dict[int, Exchange] = {}  # submitted, not yet answered or given up on
         self.last_wait_ms = 0.0  # network wait of the most recent call (edge compute excluded)
 
     def handshake(self, timeout_s: float = 30.0, retry_s: float = 0.25) -> dict:
@@ -157,6 +163,56 @@ class RemoteDetector:
         raise TimeoutError(f"ground node at {self.ground_addr} did not answer within {timeout_s:.0f} s")
 
     def __call__(self, image) -> list[tuple[np.ndarray, float]] | None:
+        ex = self._send(image)
+        reply = self._wait_for(DETECT_RESPONSE, ex.msg_id, ex.send_s + self.deadline_s)
+        self.last_wait_ms = (self._clock() - ex.send_s) * 1e3
+        if reply is None:
+            ex.outcome = "lost"  # upgraded to "late" if the reply turns up afterwards
+            self._timed_out[ex.msg_id] = ex
+            return None
+        resp = unpack_response(reply.body)
+        self._fill(ex, reply, resp)
+        ex.outcome = "ok"
+        return resp.detections
+
+    def submit(self, image) -> int:
+        """Send a detection request without waiting; returns its key for ``poll``."""
+
+        ex = self._send(image)
+        self._inflight[ex.msg_id] = ex
+        return ex.msg_id
+
+    def poll(self) -> list[tuple[int, list[tuple[np.ndarray, float]] | None]]:
+        """Replies that arrived since the last poll, plus (key, None) for requests past the deadline."""
+
+        out = []
+        for datagram in self._recv_all():
+            message = self._reassembler.add(datagram, self._clock())
+            if message is None or message.msg_type != DETECT_RESPONSE:
+                continue
+            ex = self._inflight.pop(message.msg_id, None)
+            if ex is not None:
+                resp = unpack_response(message.body)
+                self._fill(ex, message, resp)
+                ex.outcome = "ok"
+                out.append((ex.msg_id, resp.detections))
+                continue
+            late = self._timed_out.pop(message.msg_id, None)
+            if late is not None:
+                self._fill(late, message, unpack_response(message.body))
+                late.outcome = "late"
+        now = self._clock()
+        expired = [m for m, ex in self._inflight.items() if now - ex.send_s > self.deadline_s]
+        for msg_id in expired:
+            ex = self._inflight.pop(msg_id)
+            ex.outcome = "lost"
+            self._timed_out[msg_id] = ex
+            out.append((msg_id, None))
+        if expired:
+            self._reassembler.expire(older_than=now - 5.0)
+        return out
+
+    def _send(self, image) -> Exchange:
         t_enc = self._clock()
         image_data = encode_image(image, self.codec, self.jpeg_quality)
         encode_ms = (self._clock() - t_enc) * 1e3
@@ -173,21 +229,20 @@ class RemoteDetector:
         self.exchanges.append(ex)
         for datagram in datagrams:
             self.sock.sendto(datagram, self.ground_addr)
-
-        reply = self._wait_for(DETECT_RESPONSE, msg_id, send_s + self.deadline_s)
-        self.last_wait_ms = (self._clock() - send_s) * 1e3
-        if reply is None:
-            ex.outcome = "lost"  # upgraded to "late" if the reply turns up afterwards
-            self._timed_out[msg_id] = ex
-            return None
-        resp = unpack_response(reply.body)
-        self._fill(ex, reply, resp)
-        ex.outcome = "ok"
-        return resp.detections
+        return ex
 
     def drain(self, wait_s: float = 0.0) -> None:
-        """Collect stragglers so late replies are classified before reporting."""
+        """Collect stragglers so late replies are classified before reporting.
 
+        Asynchronous requests still in the air are given up on: a reply that
+        arrives while draining is recorded as late (it came after its sequence
+        ended), the rest as lost.
+        """
+
+        for msg_id, ex in self._inflight.items():
+            ex.outcome = "lost"
+            self._timed_out[msg_id] = ex
+        self._inflight.clear()
         self._wait_for(None, None, self._clock() + wait_s)
 
     def close(self) -> None:

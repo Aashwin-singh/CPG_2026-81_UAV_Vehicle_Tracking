@@ -364,6 +364,28 @@ byte-identical to the lossless run.
 FEC costs 0.3 HOTA and 5 ms RTT on a clean link. Under bursty loss with FEC, a
 100 ms deadline beats 150 ms by 1.1 HOTA. Two FEC runs replay byte-identically.
 
+## 6d. Asynchronous detection (our extension; val, real time)
+
+The UAV does not wait for a detection reply: it sends the frame, keeps
+tracking, and when the reply lands rewinds to that frame, applies the
+detections there and replays (Kalman coasting) up to now. It asks for a new
+detection as soon as the previous reply is back, and the tracker's rules
+follow the measured gap between detections (`--async --tau 1 --replay coast
+--track-tau auto`). HOTA, UAVDT / VisDrone:
+
+| UAV, one-way delay | Synchronous | Asynchronous | Change |
+|---|---:|---:|---:|
+| GPU, 10 ms | 39.7 / 34.4 | **43.2 / 38.4** | +3.5 / +4.0 |
+| GPU, 50 ms | 28.4 / 1.1 | **37.6 / 33.4** | +9.2 / +32.3 |
+| GPU, 100 ms | 0.0 / 0.0 | **31.4 / 27.1** | — |
+| 4 CPU cores, 10 ms | 36.6 / 31.3 | **37.7 / 31.5** | +1.1 / +0.2 |
+| 4 CPU cores, 50 ms | 27.6 / 0.9 | **34.2 / 28.2** | +6.6 / +27.3 |
+| 4 CPU cores, 100 ms | 0.0 / 0.0 | **28.6 / 23.0** | — |
+
+Onboard YOLO on a GPU UAV, for reference: 42.5 / 40.8. Matching the tracker's
+rules to the real gap was essential: with the request interval's rules
+instead, async lost to synchronous everywhere.
+
 ## 7. Parameters the paper does not specify
 
 | Parameter | Paper | Ours |
@@ -390,8 +412,9 @@ embedding dim 16, SSI 64×64.
 | Phases 1–5, 7–11 | Complete, verified, committed |
 | Phase 6 (MSFP) | Not implemented — `mamba-ssm` PyPI sdist ships without its CUDA sources |
 | Adaptive process noise (SAKF-RCE) | Not implemented — ruled out by §4.2: only 5.9/17.9 % of ID switches are association failures, and those occur at ~0.03 box-heights displacement |
-| Unit tests | 208 passing |
+| Unit tests | 221 passing |
 | Forward error correction (edge/ground link) | Implemented; verified offline and in real time (§6c) |
+| Asynchronous detection (edge/ground) | Implemented (`--async`, `--track-tau auto`); replay exact offline; beats synchronous in every tested setting (§6d) |
 | Splits held out | Test split used once, after config was frozen on val |
 
 ### Deviations from the paper

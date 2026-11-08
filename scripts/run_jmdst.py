@@ -34,6 +34,7 @@ import torch
 from jmdst.data.io import iter_sequence_dirs, read_sequence, resolve_image_path
 from jmdst.pipeline.cli import add_tracker_arguments, detector_conf, mot_lines, tracker_from_args
 from jmdst.pipeline.models import FELNetLocalizer, YoloDetector, load_felnet
+from jmdst.pipeline.async_detectors import FrameDelayedDetector
 from jmdst.pipeline.schedule import write_schedule_trace
 
 
@@ -48,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     add_tracker_arguments(parser)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None, help="Cap frames per sequence (debugging).")
+    parser.add_argument("--async-latency", type=int, default=0,
+                        help="With --async: detections come back this many processed frames late (offline stand-in "
+                             "for a network round trip; 0 = by the next frame).")
     parser.add_argument("--schedule-trace", action="store_true",
                         help="Write <split>/schedule/<sequence>.csv: per frame, the detection decision, the branch "
                              "run and every scheduling signal (docs/framework_adaptive_detection.md).")
@@ -80,7 +84,8 @@ def main() -> None:
             info, records = read_sequence(sequence_dir)
             image_size = (info.image_width, info.image_height)
             # Fresh pipeline per sequence (reuses the loaded models).
-            jmdst = tracker_from_args(args, detector, localizer, record_schedule=args.schedule_trace)
+            seq_detector = FrameDelayedDetector(detector, args.async_latency) if args.async_detection else detector
+            jmdst = tracker_from_args(args, seq_detector, localizer, record_schedule=args.schedule_trace)
 
             lines: list[str] = []
             frames = records if args.max_frames is None else records[: args.max_frames]

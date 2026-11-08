@@ -1,0 +1,25 @@
+{
+  "description": "Async detection with the tracker's rules matched to the real gap between replies (--track-tau), real time, val, both datasets (~30 min, idle machine). Compare with the synchronous rows of outputs/sim/sweep_async (same day, same base link). Asks for a detection as soon as the previous reply is back (tau 1, one in flight); --track-tau ~ round trip in processed frames + 1.",
+  "datasets": ["uavdt", "visdrone"],
+  "split": "val",
+  "yolo": "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt",
+  "felnet": "outputs/felnet_runs/full_run/best.pt",
+  "ground_cache": "outputs/sim/detcache/val_jpeg90.npz",
+  "host_cpus": "0-15",
+  "edge_common": ["--conf", "0.55", "--no-appearance", "--nsa", "--cmc", "--byte", "--byte-low-conf", "0.4",
+                  "--codec", "jpeg", "--jpeg-quality", "90", "--realtime", "--camera-fps", "30",
+                  "--async", "--tau", "1"],
+  "edges": {
+    "gpu_coast_tt3": ["--device", "cuda", "--replay", "coast", "--track-tau", "3"],
+    "gpu_coast_tt4": ["--device", "cuda", "--replay", "coast", "--track-tau", "4"],
+    "gpu_full_tt3":  ["--device", "cuda", "--replay", "full", "--track-tau", "3"],
+    "e4_coast_tt2":  ["--device", "cpu", "--edge-cpus", "16-19", "--replay", "coast", "--track-tau", "2"],
+    "e4_coast_tt3":  ["--device", "cpu", "--edge-cpus", "16-19", "--replay", "coast", "--track-tau", "3"],
+    "e4_coast_tt4":  ["--device", "cpu", "--edge-cpus", "16-19", "--replay", "coast", "--track-tau", "4"]
+  },
+  "base": {"edge": "e4_coast_tt3", "detector": "ground", "delay_ms": 10, "rate_mbit": 50, "loss": "", "deadline_ms": 400},
+  "groups": {
+    "async_tt":      {"vary": "edge", "values": ["gpu_coast_tt3", "gpu_coast_tt4", "gpu_full_tt3", "e4_coast_tt2", "e4_coast_tt3"]},
+    "latency_async": {"vary": "delay_ms", "values": [50, 100], "set": {"edge": "e4_coast_tt4"}}
+  }
+}
