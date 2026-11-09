@@ -135,6 +135,7 @@ class JMDSTTracker:
         max_in_flight: int = 1,
         replay: str = "full",
         track_tau: int | str | None = None,
+        tracking_update: str = "felnet",
     ) -> None:
         # With BYTE on, the detector is configured to emit boxes down to the
         # LOW threshold and this class splits them: >= byte_conf_high behaves
@@ -193,6 +194,16 @@ class JMDSTTracker:
         self._journal: list[_Event] = []  # events from the oldest pending request's frame on
         self._snapshots: dict[int, tuple] = {}  # frame index -> state before that frame's branch
         self._results: dict[int, list] = {}  # frame index -> detections received, kept while replayable
+        # What a tracking frame does with FELNet's box (see _track). Track
+        # bookkeeping (present / missed / confirmed / deleted) is FELNet's in
+        # every mode; only the geometry differs. "felnet": fused into the Kalman
+        # state and shown (the paper's tracking branch). "display": the fused box
+        # is shown, but the state continues from the pure prediction. "predict":
+        # the prediction is both shown and kept.
+        if tracking_update not in ("felnet", "display", "predict"):
+            raise ValueError(f"tracking_update must be felnet, display or predict, not {tracking_update!r}")
+        self.tracking_update = tracking_update
+        self._frame_outputs: list[ConfirmedOutput] | None = None  # this frame's outputs, when not the state's
         self._steps = 0  # camera frames seen (processed + skipped): each ages every track by one
         self._request_step: dict[int, int] = {}  # frame index -> step it was submitted at
         self._last_applied_step: int | None = None
@@ -223,6 +234,7 @@ class JMDSTTracker:
     def process_frame(self, image: object, image_size: tuple[float, float]) -> list[ConfirmedOutput]:
         """Process one frame; return its confirmed-state tracklet outputs."""
 
+        self._frame_outputs = None
         if self.async_detection:
             return self._process_frame_async(image, image_size)
 
@@ -248,20 +260,37 @@ class JMDSTTracker:
                 # detection frame stays on the fixed tau schedule.
                 self.unavailable_detection_frames += 1
                 self.last_branch = "fallback"
-                self._tracking_frame(image, image_size)
+                self._track(image, image_size)
             else:
                 self.last_branch = "detect"
                 self._last_result = self.frame_index
                 self._detection_frame(image, list(raw))
         else:
             self.last_branch = "track"
-            self._tracking_frame(image, image_size)
+            self._track(image, image_size)
         if self.record_schedule:
             row = ctx.row()
             self.schedule_trace.append({"frame_index": row.pop("frame_index"), "decision": int(detect),
                                         "branch": self.last_branch, **row})
         self.frame_index += 1
-        return self._confirmed_outputs()
+        return self._confirmed_outputs() if self._frame_outputs is None else self._frame_outputs
+
+    def _track(self, image: object, image_size: tuple[float, float]) -> None:
+        """One tracking frame, in the configured ``tracking_update`` mode."""
+
+        if self.tracking_update == "felnet":
+            self._tracking_frame(image, image_size)
+            return
+        before = {t.track_id: (t.mean, t.covariance) for t in self.tracker.tracks}
+        self._tracking_frame(image, image_size)
+        if self.tracking_update == "display":
+            self._frame_outputs = self._confirmed_outputs()  # FELNet-fused boxes, shown only
+        # Keep FELNet's bookkeeping, but put every track's geometry back on the
+        # motion model: exactly what the predict step inside the branch made.
+        kf = self.tracker.kf
+        for track in self.tracker.tracks:
+            if track.track_id in before:
+                track.mean, track.covariance = kf.predict(*before[track.track_id])
 
     # -- asynchronous detection -------------------------------------------------
 
@@ -284,13 +313,13 @@ class JMDSTTracker:
         if self._pending:  # replayable from the oldest pending request on
             self._journal.append(_Event("frame", self.frame_index, image, image_size, warp))
         self.last_branch = "submit" if detect else "track"
-        self._tracking_frame(image, image_size)
+        self._track(image, image_size)
         if self.record_schedule:
             row = ctx.row()
             self.schedule_trace.append({"frame_index": row.pop("frame_index"), "decision": int(detect),
                                         "branch": self.last_branch, **row})
         self.frame_index += 1
-        return self._confirmed_outputs()
+        return self._confirmed_outputs() if self._frame_outputs is None else self._frame_outputs
 
     def _capture(self) -> tuple:
         return copy.deepcopy(self.tracker), list(self._last_tracking_conf)

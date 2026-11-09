@@ -91,6 +91,14 @@ def add_tracker_arguments(parser: argparse.ArgumentParser) -> None:
     asy.add_argument("--replay", default="full", choices=["full", "coast"],
                      help="Replay cached frames with the tracking branch (full: exact) or Kalman coasting (coast: cheaper).")
     parser.add_argument(
+        "--tracking-update", default="felnet", choices=["felnet", "display", "predict"],
+        help=(
+            "Tracking frames, geometry only (FELNet still decides which tracks are present): felnet = its box is "
+            "fused into the Kalman state and shown (default); display = the fused box is shown but the state "
+            "continues from the prediction; predict = the Kalman prediction is shown and kept."
+        ),
+    )
+    parser.add_argument(
         "--nsa-tracking",
         action="store_true",
         help=(
@@ -125,6 +133,7 @@ def tracker_from_args(args: argparse.Namespace, detector: Detector, localizer: L
         async_detection=getattr(args, "async_detection", False),
         max_in_flight=getattr(args, "max_in_flight", 1), replay=getattr(args, "replay", "full"),
         track_tau=getattr(args, "track_tau", None),
+        tracking_update=getattr(args, "tracking_update", "felnet"),
         max_cosine_distance=args.max_cosine_distance,
         use_appearance=not args.no_appearance,
         use_nsa=args.nsa,
