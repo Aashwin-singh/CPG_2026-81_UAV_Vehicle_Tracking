@@ -49,7 +49,8 @@ Never commit the paper PDF.
   | `a6076f2` | detection-scheduling seam, signal oracle, framework docs, sweep results |
   | `21c9fe6` | flaky CPU-cap test fixed with measured values |
   | `e4cb567` | asynchronous detection (rewind + replay, auto track-tau) |
-  | (next two) | tracking-update modes + new shipping configuration + this guide |
+  | `075d6c6` | `--tracking-update` modes (felnet / display / predict) |
+  | `9f13657` | new shipping configuration, demo/preflight fixes, this guide |
 
 * **Rules:** commit only when the user says so; merge to `main` and push only
   on explicit approval, after `git fetch` and comparing with `origin/main`
