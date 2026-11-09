@@ -8,7 +8,7 @@ compute model for every sweep. The script records the CPU load it started
 under and refuses to time on a busy machine unless told to.
 
 Usage (one line in cmd.exe; ~4 min for val, ~1 min for the three demo clips):
-    python scripts/build_detection_cache.py --yolo outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt --datasets uavdt visdrone --split val --conf 0.55 --byte --byte-low-conf 0.4 --output outputs/sim/detcache/val_jpeg90.npz
+    python scripts/build_detection_cache.py --yolo outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt --datasets uavdt visdrone --split val --conf 0.55 --byte --byte-low-conf 0.1 --output outputs/sim/detcache/val_jpeg90_low01.npz
 
 Use the same tracker options as the runs it will serve: only the detector's
 conf / IoU / imgsz matter here (BYTE lowers the detector's conf), and a

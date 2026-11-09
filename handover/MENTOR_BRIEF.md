@@ -49,7 +49,7 @@ single-process and the split system — nothing was duplicated.
 
 ## 3. How it was tested — four levels
 
-**Level 1 — unit tests: 221, all passing** (`python -m unittest discover -s tests`).
+**Level 1 — unit tests: 224, all passing** (`python -m unittest discover -s tests`).
 
 | Area | Tests |
 |---|---:|
@@ -92,17 +92,22 @@ numbers, not a crash:
 
 ## 4. Tracker results (held-out test split)
 
+Shipping configuration since 2026-11-09 (Kalman prediction on tracking
+frames, BYTE band 0.1; test run once after freezing on val):
+
 | Metric | UAVDT ours | UAVDT paper | VisDrone ours | VisDrone paper |
 |---|---:|---:|---:|---:|
-| HOTA | 47.8 | 60.1 | **49.3** | 46.4 |
-| MOTA | 55.4 | 67.3 | 44.6 | 44.9 |
-| IDF1 | 59.7 | 73.5 | 59.7 | 62.4 |
-| FPS | **62.9** | 26.6 | **31.8** | 18.6 |
+| HOTA | **61.4** | 60.1 | **54.7** | 46.4 |
+| MOTA | 66.8 | **67.3** | **51.5** | 44.9 |
+| IDF1 | **80.3** | 73.5 | **68.3** | 62.4 |
+| ID switches | **42** | 170 | **59** | 178 |
+| FPS | **66.1** | 26.6 | **33.5** | 18.6 |
 
-Takeaway: VisDrone matches the paper on MOTA and beats it on HOTA; UAVDT
-trails. Splits are not the paper's (never published), so this is indicative.
-FPS is on an RTX 4070 Laptop GPU (the paper used an RTX 3070), re-measured
-after the crop speed fix with byte-identical tracking output.
+Takeaway: above the paper on HOTA, IDF1 and ID switches on both datasets, and
+on MOTA for VisDrone; just below on UAVDT MOTA. Splits are not the paper's
+(never published), so this is indicative. FPS is on an RTX 4070 Laptop GPU
+(the paper used an RTX 3070). Previous configuration (the numbers this brief
+first reported): 47.8 / 49.3 HOTA.
 
 ## 5. Deployment results (simulation)
 
@@ -223,7 +228,7 @@ python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4
 python -m unittest discover -s tests
 ```
 
-Expect `Ran 221 tests ... OK`. Say: four levels of testing (Section 3); this is
+Expect `Ran 224 tests ... OK`. Say: four levels of testing (Section 3); this is
 level 1, and it includes the network relay over real sockets and the
 lost-detection fallback.
 
@@ -254,7 +259,7 @@ python scripts/link_relay.py --e2g "delay 15ms 5ms rate 50mbit loss 0.1% seed 1"
 Terminal 3 — the UAV (runs ~15 s):
 
 ```bash
-python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.4 --realtime --device cpu --edge-cpus 16-19 --deadline-ms 150 --output-root outputs/sim/live
+python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict --realtime --device cpu --edge-cpus 16-19 --deadline-ms 150 --output-root outputs/sim/live
 ```
 
 Point at: Terminal 3's `sent N (ok, lost) | local M | skipped K` lines (1 frame

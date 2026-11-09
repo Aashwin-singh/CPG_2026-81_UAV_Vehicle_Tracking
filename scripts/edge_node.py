@@ -32,10 +32,10 @@ capture / start / finish time, latency, frames skipped before it, branch,
 compute vs network-wait time).
 
 Usage (one line in cmd.exe; start the ground node and link first):
-    python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --datasets uavdt --split val --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.4 --realtime --device cpu --edge-cpus 16-19
+    python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --datasets uavdt --split val --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict --realtime --device cpu --edge-cpus 16-19
 
 Without the datasets (e.g. presenting from the demo package), run a clip:
-    python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.4 --realtime
+    python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict --realtime
 
 ``--ground`` defaults to the link emulator's edge port (127.0.0.1:47000);
 point it at the ground node itself (127.0.0.1:47001) to bypass the link.

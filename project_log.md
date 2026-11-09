@@ -6,6 +6,229 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## New shipping configuration adopted (2026-11-09)
+
+User decision after the test run below: the shipping configuration is now
+`--conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1
+--tracking-update predict` (tau 3, same checkpoints). The code default of
+`--tracking-update` stays `felnet`, so commands written before today
+reproduce their results; `outputs/p6_clamp` remains the byte-identity
+reference for that default. New references: `outputs/ship_predict_val`
+(val; byte-identical to the tuning run `outputs/tracking_update/pc_c0.55_l0.1`,
+13/13; 50.1 / 60.8 HOTA at **64.1 / 39.5 FPS**, quiet machine) and
+`outputs/test_predict` (test).
+
+Updated to it: ARCHITECTURE.md (configuration tables), RESULTS_SUMMARY.md
+(header, §1-2 test and paper tables, §6 per-sequence, §8 status),
+PROJECT_CONTEXT.md B, handover/HANDOVER.md and MENTOR_BRIEF.md (headline
+results and the live-demo edge command), usage lines in edge_node.py,
+run_sim.py and build_detection_cache.py. Two existing mismatches fixed along
+the way: `scripts/demo.py` never enabled BYTE (it now runs the shipping
+configuration: BYTE band 0.1 and `--tracking-update predict` by default), and
+preflight's smoke test enabled BYTE with the detector at conf 0.55, so its
+weak pool was always empty. Verified: 224 tests; preflight READY; demo
+renders (58.8 FPS inference); the brief's live three-node demo with the new
+flags runs end to end (53 sent, 45 ok, 8 lost each to one dropped packet;
+telemetry report OK). New `scripts/check_async_exactness.py` (the offline
+async exactness check, previously a scratch script). Continuation guide for
+the next session: `docs/CONTINUATION.md`.
+
+## HELD-OUT TEST: the candidate configuration (2026-11-09)
+
+Run **once**, with the user's approval, after freezing the configuration on
+val: shipping flags plus `--tracking-update predict --byte-low-conf 0.1`
+(conf 0.55, tau 3). Offline, both datasets, idle machine (CPU 2.9%).
+`outputs/test_predict`. The reported shipping test outputs
+(`outputs/test_byte_iou`) were re-scored with today's evaluator and give
+exactly the reported 47.8 / 49.3 HOTA.
+
+| test | HOTA | DetA | AssA | MOTA | MOTP | IDF1 | IDs | FP | FN | FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| UAVDT, shipping | 47.8 | 48.7 | 47.1 | 55.4 | 77.5 | 59.7 | 637 | 21320 | 40745 | 62.9 (Oct. 19) |
+| **UAVDT, new** | **61.4** | **55.5** | **68.2** | **66.8** | **79.1** | **80.3** | **42** | 17091 | 29494 | 66.1 |
+| VisDrone, shipping | 49.3 | 40.4 | 60.6 | 44.6 | 78.6 | 59.7 | 317 | 9056 | 37333 | 31.8 (Oct. 19) |
+| **VisDrone, new** | **54.7** | **44.5** | **67.7** | **51.5** | **78.7** | **68.3** | **59** | 8057 | 32781 | 33.5 |
+
+**+13.6 / +5.4 HOTA on held-out test**; ID switches 637 -> 42 and 317 -> 59.
+Every UAVDT test sequence improves in MOTA and IDF1. The gain is largest
+where the shipping tracker lost identities: M0603 265 -> 4 IDs (MOTA 71.3 ->
+85.5), M1009 114 -> 10 (17.2 -> 52.2), M0210 40 -> 10 (2.1 -> 31.7). On VisDrone
+IDF1 improves on all 9 non-empty sequences, MOTA on 7 (two dip: 67.4 -> 67.0,
+76.6 -> 74.1). The test gain on UAVDT is much larger than on val (+3.5)
+because the val sequences had few ID switches to remove (60) and the test
+sequences many (637); split variance on UAVDT was already known to be large.
+Speed unchanged (FELNet still runs on tracking frames).
+
+**Against the base paper's tables** (indicative only: the paper's splits are
+unpublished and ours are not the official ones; see
+docs/framework_accuracy_and_datasets.md §2):
+
+| UAVDT | HOTA | MOTA | IDF1 | IDs | DetA | AssA | MOTP | FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| JMDST (paper) | 60.1 | 67.3 | 73.5 | 170 | 59.0 | 61.3 | 81.2 | 26.6 |
+| QDTrack (paper) | **62.9** | **69.7** | 76.5 | 179 | **59.2** | 67.0 | **81.5** | 13.0 |
+| **ours, new** | 61.4 | 66.8 | **80.3** | **42** | 55.5 | **68.2** | 79.1 | **66.1** |
+
+| VisDrone | HOTA | MOTA | IDF1 | IDs | DetA | AssA | MOTP | FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| JMDST (paper) | 46.4 | 44.9 | 62.4 | 178 | 38.0 | 56.9 | 76.5 | 18.6 |
+| QDTrack (paper) | 49.0 | 49.5 | 66.0 | 161 | 41.0 | 58.9 | 77.2 | 11.3 |
+| **ours, new** | **54.7** | **51.5** | **68.3** | **59** | **44.5** | **67.7** | **78.7** | **33.5** |
+
+On VisDrone the new configuration is above both the paper's JMDST and
+QDTrack on every metric. On UAVDT it is above the paper's JMDST on HOTA (+1.3),
+IDF1, AssA, IDs and speed, and below it on MOTA (-0.5), DetA and MOTP;
+QDTrack still leads on HOTA, MOTA, DetA and MOTP.
+
+## The candidate configuration in real time (2026-11-09)
+
+Candidate: `--tracking-update predict --byte-low-conf 0.1`, otherwise the
+shipping flags (conf 0.55, tau 3, IoU-only, NSA, CMC, BYTE). Real time, val,
+both datasets, modelled ground, **0 cache misses**, one run per
+configuration. Same-day baseline: `configs/sweeps/predict_baseline_val.json`
+(shipping flags, band 0.4, old cache). Candidate:
+`configs/sweeps/predict_val.json`, with a new detection cache for band 0.1
+(`outputs/sim/detcache/val_jpeg90_low01.npz`).
+
+**Machine state checked first:** YOLO per frame 14.7-16.2 ms on UAVDT
+(October: ~15) after the user closed desktop apps; CPU 3.7%, on AC; miner task
+absent. The cache was rebuilt in that state: UAVDT 15-17 ms, median 21.0 ms
+overall vs 18.5 for the band-0.4 cache (larger VisDrone frames, plus ~1-2 ms for
+the extra weak boxes). The shipping baselines reproduced October within
+noise (GPU 39.5 / 33.9 vs 39.7 / 34.4; 4 cores 36.9 / 30.7 vs 36.6 / 31.3).
+
+HOTA, UAVDT / VisDrone:
+
+| UAV, one-way delay | shipping (sync) | sync + predict | **async + predict** |
+|---|---:|---:|---:|
+| GPU, 10 ms | 39.5 / 33.9 | 42.6 / 39.4 | **45.9 / 44.7** |
+| 4 E-cores, 10 ms | 36.9 / 30.7 | 39.4 / 35.3 | **41.1 / 35.2** |
+| GPU, 50 ms | 28.1 / 1.0 | — | **41.3 / 39.1** |
+| GPU, 100 ms | 0.0 / 0.0 | — | **34.1 / 31.5** |
+| 4 E-cores, 50 ms | 24.9 / 1.3 | — | **37.0 / 28.1** |
+| 4 E-cores, 100 ms | 0.0 / 0.0 | — | **30.7 / 22.3** |
+| *onboard YOLO, GPU UAV (full sweep, no network)* | *42.5 / 40.8* | | |
+
+* `predict` alone adds +2.5 to +5.5 HOTA in real time, synchronously.
+* Async + `predict` on a GPU UAV: **+6.4 / +10.8 over shipping**, and the split
+  design now **beats running YOLO onboard on both datasets** (45.9 / 44.7 vs
+  42.5 / 40.8).
+* Over slow links async + `predict` keeps the system working where shipping
+  collapses: 41.3 / 39.1 at 50 ms each way on a GPU UAV against 28.1 / 1.0.
+* On a 4-core UAV over a fast link, async adds +1.7 on UAVDT over sync +
+  predict and nothing on VisDrone.
+
+**One unexplained crash.** The first attempt at async + predict on the GPU UAV
+died after 4 of 13 sequences with exit code -1 and no traceback; Windows
+logged no crash for Python. Run alone, the same two sequences finished
+cleanly, and the resumed sweep completed every configuration. A memory
+sampler (every 20 s) showed the edge flat within each run (GPU UAV
+3.3-3.5 GB, 4 cores 2.6-2.9 GB), so not a leak. Recorded, not explained.
+
+## Re-tuning conf and the BYTE band under `--tracking-update predict` (2026-11-08)
+
+Both were chosen in `felnet` mode (§3.5, §3.7), so they were re-swept in
+`predict` mode (offline, val, tau 3, one at a time as before; rule: best mean
+HOTA over the two datasets). `outputs/tracking_update/pc_*`.
+
+| conf (band 0.4) | 0.45 | 0.50 | **0.55** | 0.60 | 0.65 |
+|---|---:|---:|---:|---:|---:|
+| UAVDT HOTA | 48.8 | 49.0 | **49.6** | 49.4 | 49.4 |
+| VisDrone HOTA | 59.3 | 59.6 | **59.9** | 59.6 | 59.5 |
+
+**conf 0.55 stays**, the maximum of each dataset separately.
+
+| BYTE band (conf 0.55) | 0.05 | **0.1** | 0.3 | 0.4 (old) | 0.5 |
+|---|---:|---:|---:|---:|---:|
+| UAVDT HOTA | 49.7 | **50.1** | 49.9 | 49.6 | 49.2 |
+| VisDrone HOTA | 60.9 | 60.8 | 60.6 | 59.9 | 59.2 |
+| mean | 55.30 | **55.46** | 55.24 | 54.72 | 54.15 |
+| IDs UAVDT / VisDrone | 12 / 166 | 12 / 173 | 14 / 183 | 21 / 198 | 25 / 223 |
+
+**The band moves from 0.4 to 0.1** (ByteTrack's own default): UAVDT turns over
+there, VisDrone is flat below it. In `felnet` mode 0.1 helped VisDrone but hurt
+UAVDT (§3.7); with tracks that no longer drift on FELNet's box, a weak
+detection near a predicted track is now a reliable continuation. UAVDT MOTA
+drops 30.6 -> 27.6 (more weak boxes on UAVDT's partly-labelled cars). That is the
+known MOTA caveat; HOTA is the headline.
+
+**New candidate configuration** (val, tau 3): `--tracking-update predict
+--byte-low-conf 0.1`, otherwise as shipped: **UAVDT 50.1 / VisDrone 60.8 HOTA**
+vs 46.6 / 51.8 shipped (+3.5 / +9.0). At tau 2: 50.2 / 62.2 (50% more detections,
++1.4 on VisDrone only), so tau 3 stays the shipping interval.
+
+**Machine state today, timing not usable:** YOLO per frame measured 33-35 ms
+at either band against 15-18 ms in October, varying within a run (M0203 33 ms,
+M0401/M1101 16-17 ms) with the GPU clock swinging 945-2085 MHz and no power cap
+or thermal limit active. Desktop apps were holding the GPU (Brave, WhatsApp,
+PredatorSense, Edge WebView, ...). A detection cache for band 0.1 built today
+(`val_jpeg90_low01.npz`, median 40.5 ms vs 18.5) is **not used** for sweeps;
+rebuild it on a quiet machine. Accuracy results are timing-independent.
+
+## Tracking frames: FELNet's box helps less than the Kalman prediction (2026-11-08)
+
+**Question** (raised by async coast replay beating the exact replay): on a
+tracking frame, does fusing FELNet's refined box into the Kalman state help?
+New `--tracking-update` (default `felnet`, unchanged). In every mode FELNet
+still runs and decides the track **bookkeeping** (which tracks are present,
+missed, confirmed or deleted, the expansion filter). Only the geometry
+differs:
+
+* `felnet`: FELNet's box is fused into the Kalman state and the fused box is
+  shown (the paper's tracking branch, the shipping system);
+* `display`: the fused box is shown, but the state continues from the pure
+  prediction;
+* `predict`: the Kalman prediction (with CMC) is both shown and kept.
+
+Verified: default byte-identical to `outputs/p6_clamp` on full val (13/13);
+3 new tests check, frame by frame against a default-mode copy, that the
+bookkeeping is identical, the kept geometry equals the pure prediction, and
+`display` shows exactly the default mode's box. 224 tests pass.
+
+**Result** (offline, val, shipping config, tau = 3):
+
+| tracking frames | UAVDT HOTA | DetA | AssA | IDF1 | IDs | VisDrone HOTA | DetA | AssA | IDF1 | IDs |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `felnet` (shipping) | 46.6 | 39.1 | 55.8 | 61.1 | 60 | 51.8 | 49.8 | 54.4 | 64.8 | 519 |
+| `display` | 47.8 | 40.2 | 57.3 | 63.2 | 24 | 55.9 | 51.0 | 61.9 | 72.4 | 258 |
+| **`predict`** | **49.6** | 41.3 | 60.2 | 64.4 | **21** | **59.9** | 55.0 | 65.8 | 75.6 | **198** |
+
+**`predict` is +3.0 HOTA on UAVDT and +8.1 on VisDrone**, with ID switches down
+65% / 62%. At one detection in three frames it nearly reaches detecting every
+frame (tau = 1: 51.2 / 60.6). Both steps help: keeping FELNet's box out of the
+motion state (`display`, +1.2 / +4.1), then also showing the prediction
+(+1.8 / +4.0 more). With YOLOv11m, NSA Kalman updates at detection frames
+and ECC camera-motion compensation, the motion model between detections is
+more accurate than FELNet's 64x64-crop localisation (FELNet IoU 0.634, §4.1).
+FELNet stays useful for *whether* a target is still there.
+
+**The gain grows as detection gets sparser** (offline val, HOTA; tau = 1 has no
+tracking frames, so it is the same in both modes):
+
+| tau | frames detected | UAVDT felnet -> predict | VisDrone felnet -> predict |
+|---:|---:|---|---|
+| 1 | 100% | 51.2 | 60.6 |
+| 2 | 50% | 48.4 -> **50.2** (+1.8) | 55.2 -> **61.0** (+5.8) |
+| 3 | 33% | 46.6 -> **49.6** (+3.0) | 51.8 -> **59.9** (+8.1) |
+| 4 | 25% | 44.4 -> **48.6** (+4.1) | 47.7 -> **58.7** (+11.0) |
+| 5 | 20% | 42.9 -> **47.5** (+4.6) | 46.1 -> **57.4** (+11.2) |
+| 6 | 17% | 41.6 -> **46.5** (+4.9) | 42.8 -> **56.2** (+13.4) |
+
+FELNet's corrections accumulate over a gap and pull tracks away; the
+prediction does not. With `predict`, detecting every 6th frame matches
+today's every 3rd on UAVDT (46.5 vs 46.6) and beats it on VisDrone (56.2 vs
+51.8): half the frames sent for the same or better accuracy. On VisDrone,
+tau = 2 with `predict` (61.0) beats detecting every frame (60.6).
+
+Not yet done: conf / BYTE band were tuned in `felnet` mode and may want a
+re-sweep; real-time (async + `predict`) not yet measured; held-out test not
+touched.
+
+FPS from these runs is not usable: the default mode ran at 29.6 FPS (UAVDT),
+against 70.5 measured an hour later with byte-identical outputs. The machine
+was in a slower state during the experiment. Accuracy does not depend on
+timing.
+
 ## Asynchronous detection in real time: from a loss to a win (2026-10-25)
 
 Three real-time sweeps (val, both datasets, modelled ground, 0 cache misses,

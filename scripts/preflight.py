@@ -165,10 +165,12 @@ def smoke_test(yolo: str, felnet: str, source: str) -> None:
         from demo import open_source, warm_up
 
         frames, _fps, _total = open_source(Path(source), 8, 30.0)
+        # The shipping configuration: the detector returns boxes down to BYTE's weak
+        # band (0.1) and the tracker splits them at 0.55.
         tracker = build_jmdst(
-            yolo_weights=yolo, felnet_checkpoint=felnet, tau=3, conf=0.55,
+            yolo_weights=yolo, felnet_checkpoint=felnet, tau=3, conf=0.1,
             use_appearance=False, use_nsa=True, cmc=CameraMotionCompensator(),
-            use_byte=True, byte_conf_high=0.55,
+            use_byte=True, byte_conf_high=0.55, tracking_update="predict",
         )
         outputs = None
         for i, frame_bgr in enumerate(frames):

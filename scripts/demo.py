@@ -19,9 +19,11 @@ Usage (write an annotated video):
 Usage (live window, press q to quit):
     python scripts/demo.py --source data/unified/uavdt/test/M0101 --show
 
-Defaults match the project's final configuration (see RESULTS_SUMMARY.md):
+Defaults match the project's shipping configuration (see RESULTS_SUMMARY.md):
 yolo11m low-LR detector, FELNet full_run, IoU-only association, NSA at
-detection frames, ECC camera-motion compensation, conf 0.55, tau 3.
+detection frames, ECC camera-motion compensation, BYTE two-stage matching
+(weak band 0.1), Kalman prediction on tracking frames
+(--tracking-update predict), conf 0.55, tau 3.
 
 Note on the first frames: a tracklet is only output once confirmed, which
 needs N = tau + 1 = 4 consecutive present frames. Expect no boxes for the
@@ -197,6 +199,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--appearance", action="store_true", help="Use FELNet appearance matching (default is IoU-only, which measures better).")
     parser.add_argument("--no-nsa", action="store_true", help="Disable the NSA Kalman filter (on by default).")
     parser.add_argument("--no-cmc", action="store_true", help="Disable camera-motion compensation (on by default).")
+    parser.add_argument("--no-byte", action="store_true", help="Disable BYTE two-stage matching (on by default).")
+    parser.add_argument("--byte-low-conf", type=float, default=0.1, help="Lower bound of BYTE's weak detection band.")
+    parser.add_argument("--tracking-update", default="predict", choices=["felnet", "display", "predict"],
+                        help="Tracking frames: predict (default) shows the Kalman prediction; felnet fuses FELNet's box.")
     parser.add_argument("--no-hud", action="store_true", help="Hide the overlay panel.")
     parser.add_argument(
         "--warmup",
@@ -230,12 +236,16 @@ def main() -> None:
         felnet_checkpoint=args.felnet,
         tau=args.tau,
         device=args.device,
-        conf=args.conf,
+        # With BYTE the detector must also return the weak band; the tracker splits it at --conf.
+        conf=args.conf if args.no_byte else min(args.byte_low_conf, args.conf),
         iou=args.iou,
         imgsz=args.imgsz,
         use_appearance=args.appearance,
         use_nsa=not args.no_nsa,
         cmc=None if args.no_cmc else CameraMotionCompensator(),
+        use_byte=not args.no_byte,
+        byte_conf_high=args.conf,
+        tracking_update=args.tracking_update,
     )
 
     writer = None

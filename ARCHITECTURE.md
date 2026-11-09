@@ -10,7 +10,7 @@ this project. Read alongside:
 
 **Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
 blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-221 tests pass. Final held-out test results are in `project_log.md`.
+224 tests pass. Final held-out test results are in `project_log.md`.
 
 ---
 
@@ -100,6 +100,12 @@ replaying the journal (`replay="full"`: exact; `"coast"`: Kalman only).
 gating, expansion set) separately from the request schedule; `auto` measures
 the gap between applied detections. Best measured deployment setting:
 `--async --tau 1 --replay coast --track-tau auto` (RESULTS_SUMMARY §6d).
+
+**Tracking-frame geometry** (`--tracking-update`, 2026-11-08): FELNet always
+decides track bookkeeping on a tracking frame; `felnet` (default) also fuses
+its box into the Kalman state, `display` only shows it, `predict` shows and
+keeps the Kalman prediction. `predict` measured +3.0 / +8.1 HOTA on val
+(project_log.md 2026-11-08).
 
 `jmdst/pipeline/jmdst.py` takes `detector` and `localizer` as **injected
 callables**, so the branch logic is unit-testable with mocks and models are
@@ -212,7 +218,7 @@ plausible-looking but wrong numbers rather than a crash.
 ## Running things
 
 ```bash
-python -m unittest discover -s tests          # 221 tests; use discover, not -m unittest tests.x
+python -m unittest discover -s tests          # 224 tests; use discover, not -m unittest tests.x
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val
@@ -225,7 +231,7 @@ python scripts/link_relay.py --e2g "<netem>" --g2e "<netem>"
 python scripts/edge_node.py --felnet <c> <same tracker args as run_jmdst.py>
 python scripts/verify_realtime_replay.py --run <run_sim output> --dataset uavdt   # real-time run must replay byte-identically
 python scripts/sim_telemetry.py --run <edge output-root>   # per-detection-frame telemetry + run summary (snapshot 4.11)
-python scripts/build_detection_cache.py --yolo <w> --datasets uavdt visdrone --split val --conf 0.55 --byte --byte-low-conf 0.4 --output <npz>   # idle machine only
+python scripts/build_detection_cache.py --yolo <w> --datasets uavdt visdrone --split val --conf 0.55 --byte --byte-low-conf 0.1 --output <npz>   # idle machine only; the band must match the runs it serves
 python scripts/run_sweep.py --plan configs/sweeps/edge_ground_val.json   # resumable; then scripts/sweep_report.py --results <out>/results.csv
 python scripts/link_relay.py --e2g "delay 40ms rate 8mbit loss 1%" --g2e "delay 40ms"   # run the emulator
 python scripts/fec_analysis.py                  # predicted frame survival per loss model and FEC overhead
@@ -256,35 +262,46 @@ handle arbitrary UAV footage rather than a specific benchmark:
 
 | Detector | FELNet | Association | conf | tau | Extras |
 |---|---|---|---|---|---|
-| `retrain_aug_m_lowlr` (combined yolo11m, low LR) | `full_run` (`overlap_scale=1`) | IoU-only | **0.55** | 3 | `--nsa --cmc --byte --byte-low-conf 0.4` |
+| `retrain_aug_m_lowlr` (combined yolo11m, low LR) | `full_run` (`overlap_scale=1`) | IoU-only | **0.55** | 3 | `--nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict` |
+
+**Shipping since 2026-11-09.** `--tracking-update predict`: on tracking
+frames the camera-compensated Kalman prediction is shown and kept, and FELNet
+only decides which tracks are present. BYTE's weak band re-tuned 0.4 -> 0.1 in
+that mode. Earlier shipping configuration (2026-08 to 2026-11): the same
+without those two flags (FELNet's box fused into the state, band 0.4); its
+byte-identity reference remains `outputs/p6_clamp`. References for the current
+configuration: `outputs/ship_predict_val` (val) and `outputs/test_predict`
+(test). The code default of `--tracking-update` stays `felnet`, so
+old commands reproduce old results; the shipping configuration is the flags
+above.
 
 **`--nsa` must stay detection-frames-only.** `--nsa-tracking` also applies it
 to tracking-branch updates and costs 1.6 HOTA: FELNet's anchor confidence
 reports anchor *coverage*, not localisation accuracy, so it is the wrong
 signal to scale measurement noise by. See `project_log.md`.
 
-Val and held-out test, **the full shipping configuration** (all extras above):
+Val and held-out test, **the shipping configuration** (all flags above;
+test run once, 2026-11-09, after freezing on val):
 
 | | UAVDT val | VisDrone val | UAVDT test | VisDrone test |
 |---|---:|---:|---:|---:|
-| HOTA | **46.6** | **51.8** | **47.8** | **49.3** |
-| IDF1 | 61.1 | 64.8 | 59.7 | 59.7 |
-| AssA | 55.8 | 54.4 | 47.1 | 60.6 |
-| DetA | 39.1 | 49.8 | 48.7 | 40.4 |
-| MOTA | 25.7\* | 56.3 | 55.4 | 44.6 |
-| IDs | 60 | 519 | 637 | 317 |
-| FPS | 61.5 | 39.8 | 62.9 | 31.8 |
+| HOTA | **50.1** | **60.8** | **61.4** | **54.7** |
+| IDF1 | 66.1 | 76.9 | 80.3 | 68.3 |
+| AssA | 61.6 | 66.9 | 68.2 | 67.7 |
+| DetA | 41.3 | 55.8 | 55.5 | 44.5 |
+| MOTA | 27.6\* | 65.8 | 66.8 | 51.5 |
+| IDs | 12 | 173 | 42 | 59 |
+| FPS | 64.1 | 39.5 | 66.1 | 33.5 |
 
-FPS re-measured 2026-10-19, after the crop speed fix (outputs byte-identical);
-August figures were 46.9 / 20.2 (val) and 26.9 / 15.6 (test).
+Previous shipping configuration, for reference: val 46.6 / 51.8 HOTA, test
+47.8 / 49.3 (IDs 637 / 317 on test).
 
-
-
-Held-out test confirms val. Against the published paper, **VisDrone now ties
-on MOTA (44.6 vs 44.9) and exceeds on HOTA (+2.9), AssA (+3.7), DetA (+2.4)
-and MOTP (+2.1)** — and edges QDTrack, the paper's strongest baseline, on HOTA
-and AssA. UAVDT still trails on every metric (HOTA -12.3). Splits are not the
-paper's, so none of this is like-for-like.
+Against the published paper (indicative; splits differ): **VisDrone is above
+the paper's JMDST and its strongest baseline QDTrack on every metric** (HOTA
+54.7 vs 46.4 / 49.0). **UAVDT is above the paper's JMDST on HOTA (61.4 vs
+60.1), IDF1 (80.3 vs 73.5), AssA and ID switches (42 vs 170)**, slightly below
+on MOTA (66.8 vs 67.3), DetA and MOTP; QDTrack still leads UAVDT on HOTA
+(62.9) and MOTA.
 
 conf 0.55 is, after BYTE, the HOTA maximum of **each** dataset independently
 (re-swept 0.45-0.65, `RESULTS_SUMMARY.md` §3.5) — not a compromise between

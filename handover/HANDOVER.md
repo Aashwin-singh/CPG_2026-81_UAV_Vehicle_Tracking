@@ -47,7 +47,7 @@ python scripts/link_relay.py --e2g "delay 15ms 5ms rate 50mbit loss 0.1% seed 1"
 Wait for `[link] listening for edge`.
 
 ```bash
-python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.4 --realtime --device cpu --deadline-ms 150 --output-root outputs/sim/live
+python scripts/edge_node.py --felnet outputs/felnet_runs/full_run/best.pt --source demo_package/clips/uavdt_M0101.mp4 --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict --realtime --device cpu --deadline-ms 150 --output-root outputs/sim/live
 ```
 
 The edge prints a status line every 2 s and finishes in about 15 s. Then stop
@@ -232,20 +232,23 @@ not ready to explain it.
 
 Full tables in `RESULTS_SUMMARY.md`.
 
-| Held-out test | UAVDT | VisDrone |
+| Held-out test (shipping configuration, 2026-11-09) | UAVDT | VisDrone |
 |---|---:|---:|
-| MOTA | 55.4 | 44.6 |
-| HOTA | 47.8 | 49.3 |
-| IDF1 | 59.7 | 59.7 |
-| FPS | 62.9 | 31.8 |
+| MOTA | 66.8 | 51.5 |
+| HOTA | 61.4 | 54.7 |
+| IDF1 | 80.3 | 68.3 |
+| ID switches | 42 | 59 |
+| FPS | 66.1 | 33.5 |
 
-**On VisDrone this matches the published paper on MOTA (44.6 vs 44.9) and
-exceeds it on HOTA (+2.9), AssA (+3.7), DetA (+2.4) and MOTP (+2.1).**
+**On VisDrone this is above the published paper's JMDST and its strongest
+baseline (QDTrack) on every metric (HOTA 54.7 vs 46.4 / 49.0). On UAVDT it is
+above the paper's JMDST on HOTA (61.4 vs 60.1), IDF1 and ID switches, and just
+below on MOTA (66.8 vs 67.3).** The previous configuration scored 47.8 / 49.3
+HOTA.
 
 **State this caveat whenever the comparison is made:** the paper never
 published its sequence splits, so ours are seeded-random and *not* the same
-test set. The comparison is indicative, not like-for-like. UAVDT still trails
-the paper on every metric.
+test set. The comparison is indicative, not like-for-like.
 
 ### Likely questions
 

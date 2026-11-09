@@ -4,13 +4,16 @@
 single-target tracking framework for vehicles tracking based on UAV,"
 *Aerospace Science and Technology* 171 (2026) 111625.
 
-**Date:** 2026-08-11 | **Hardware:** RTX 4070 Laptop (8 GB) | **Paper's hardware:** RTX 3070
+**Date:** 2026-11-09 | **Hardware:** RTX 4070 Laptop (8 GB) | **Paper's hardware:** RTX 3070
 
-**Final configuration (single, used for both datasets):** YOLOv11m
+**Shipping configuration (single, used for both datasets):** YOLOv11m
 (`retrain_aug_m_lowlr`, combined-dataset training, lr0 0.0025) + FELNet
 (`full_run`) + IoU-only association + **BYTE two-stage matching**
-(low band 0.4) + NSA Kalman (detection frames) + ECC camera-motion
-compensation + conf 0.55 + τ = 3.
+(low band 0.1) + NSA Kalman (detection frames) + ECC camera-motion
+compensation + **Kalman prediction on tracking frames** (FELNet decides which
+tracks are present; `--tracking-update predict`) + conf 0.55 + τ = 3.
+Adopted 2026-11-09 (§6e); the previous configuration (FELNet's box fused into
+the state, band 0.4) is kept in the tables below for reference.
 
 > **Comparability note.** The paper never published its UAVDT/VisDrone sequence
 > splits, so our seeded-random splits are **not** the paper's test set. All
@@ -25,8 +28,9 @@ compensation + conf 0.55 + τ = 3.
 
 | Configuration | MOTA | MOTP | IDF1 | HOTA | DetA | AssA | IDs | FP | FN | FPS |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Ours — IoU association** | **55.4** | 77.5 | **59.7** | **47.8** | 48.7 | **47.1** | **637** | 21320 | 40745 | **62.9**† |
-| Ours — FELNet appearance | 53.8 | 77.5 | 50.0 | 40.6 | **48.8** | 33.9 | 2258 | 23241 | **39451** | 25.6 |
+| **Ours — shipping (Kalman prediction on tracking frames)** | **66.8** | **79.1** | **80.3** | **61.4** | **55.5** | **68.2** | **42** | **17091** | **29494** | **66.1** |
+| Ours — previous (FELNet-fused, band 0.4) | 55.4 | 77.5 | 59.7 | 47.8 | 48.7 | 47.1 | 637 | 21320 | 40745 | 62.9† |
+| Ours — FELNet appearance | 53.8 | 77.5 | 50.0 | 40.6 | 48.8 | 33.9 | 2258 | 23241 | 39451 | 25.6 |
 
 † FPS re-measured 2026-10-19 after the crop speed fix (`project_log.md`); tracking output is byte-identical on all 18 test sequences, so every accuracy figure stands. The August figures were 26.9 (UAVDT) / 15.6 (VisDrone). The appearance rows were not re-measured and still carry August timings.
 
@@ -34,8 +38,9 @@ compensation + conf 0.55 + τ = 3.
 
 | Configuration | MOTA | MOTP | IDF1 | HOTA | DetA | AssA | IDs | FP | FN | FPS |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Ours — IoU association** | **44.6** | **78.6** | **59.7** | **49.3** | 40.4 | **60.6** | **317** | **9056** | 37333 | **31.8**† |
-| Ours — FELNet appearance | 43.4 | 78.5 | 55.1 | 46.0 | 40.4 | 52.5 | 734 | 9942 | **36999** | 11.7 |
+| **Ours — shipping (Kalman prediction on tracking frames)** | **51.5** | **78.7** | **68.3** | **54.7** | **44.5** | **67.7** | **59** | **8057** | **32781** | **33.5** |
+| Ours — previous (FELNet-fused, band 0.4) | 44.6 | 78.6 | 59.7 | 49.3 | 40.4 | 60.6 | 317 | 9056 | 37333 | 31.8† |
+| Ours — FELNet appearance | 43.4 | 78.5 | 55.1 | 46.0 | 40.4 | 52.5 | 734 | 9942 | 36999 | 11.7 |
 
 † As above: re-measured 2026-10-19 (August: 15.6).
 
@@ -55,7 +60,8 @@ Paper values transcribed from its Tables 5 and 6.
 | DiffusionTrack (paper) | 46.9 | 75.3 | 129 | 62.3 | 46.5 | 40.7 | 53.5 | 9.6 |
 | QDTrack (paper) | **69.7** | **81.5** | 179 | **76.5** | **62.9** | **59.2** | **67.0** | 13.0 |
 | JMDST (paper) | 67.3 | 81.2 | 170 | 73.5 | 60.1 | 59.0 | 61.3 | 26.6 |
-| **JMDST (ours)** | 55.4 | 77.5 | 637 | 59.7 | 47.8 | 48.7 | 47.1 | **62.9** |
+| **Ours (shipping)** | 66.8 | 79.1 | **42** | **80.3** | 61.4 | 55.5 | **68.2** | **66.1** |
+| Ours (previous) | 55.4 | 77.5 | 637 | 59.7 | 47.8 | 48.7 | 47.1 | 62.9 |
 
 ### 2.2 VisDrone2019
 
@@ -67,25 +73,32 @@ Paper values transcribed from its Tables 5 and 6.
 | DiffusionTrack (paper) | 40.5 | 75.3 | 652 | 55.0 | 43.2 | 37.9 | 50.1 | 13.2 |
 | QDTrack (paper) | **49.5** | 77.2 | **161** | **66.0** | 49.0 | **41.0** | 58.9 | 11.3 |
 | JMDST (paper) | 44.9 | 76.5 | 178 | 62.4 | 46.4 | 38.0 | 56.9 | 18.6 |
-| **JMDST (ours)** | 44.6 | **78.6** | 317 | 59.7 | **49.3** | 40.4 | **60.6** | **31.8** |
+| **Ours (shipping)** | **51.5** | **78.7** | **59** | **68.3** | **54.7** | **44.5** | **67.7** | **33.5** |
+| Ours (previous) | 44.6 | 78.6 | 317 | 59.7 | 49.3 | 40.4 | 60.6 | 31.8 |
 
 ### 2.3 Ours vs. paper's JMDST — deltas
 
+Shipping configuration:
+
 | Metric | UAVDT (ours − paper) | VisDrone (ours − paper) |
 |---|---:|---:|
-| MOTA | −11.9 | −0.3 |
-| MOTP | −3.7 | **+2.1** |
-| IDF1 | −13.8 | −2.7 |
-| **HOTA** | −12.3 | **+2.9** |
-| DetA | −10.3 | **+2.4** |
-| AssA | −14.2 | **+3.7** |
-| IDs | worse (637 vs 170) | worse (317 vs 178) |
-| FPS | **+36.3** | **+13.2** |
+| MOTA | −0.5 | **+6.6** |
+| MOTP | −2.1 | **+2.2** |
+| IDF1 | **+6.8** | **+5.9** |
+| **HOTA** | **+1.3** | **+8.3** |
+| DetA | −3.5 | **+6.5** |
+| AssA | **+6.9** | **+10.8** |
+| IDs | **better (42 vs 170)** | **better (59 vs 178)** |
+| FPS | **+39.5** | **+14.9** |
+
+Previous configuration: UAVDT HOTA −12.3, VisDrone HOTA +2.9 (August 2026).
 
 FPS: ours on an RTX 4070 Laptop GPU, the paper's on an RTX 3070, so the speed comparison is indicative.
 
 Ours vs. **QDTrack**, the strongest baseline in the paper's own tables:
-VisDrone HOTA **+0.3** (49.3 vs 49.0) and AssA **+1.7** (60.6 vs 58.9).
+VisDrone above it on every metric (HOTA **+5.7**, 54.7 vs 49.0; IDF1 +2.3;
+MOTA +2.0); UAVDT below it on HOTA (−1.5), MOTA (−2.9), DetA and MOTP, above
+on IDF1 (+3.8), AssA (+1.2) and ID switches (42 vs 179).
 
 ---
 
@@ -248,7 +261,39 @@ Diverged: paper's FP decreases with τ, ours increases.
 
 ---
 
-## 6. Per-sequence results, final test configuration
+## 6. Per-sequence results, test
+
+### Shipping configuration (2026-11-09)
+
+UAVDT test:
+
+| Sequence | MOTA | MOTP | IDF1 | IDs | FP | FN |
+|---|---:|---:|---:|---:|---:|---:|
+| M0603 | 85.5 | 81.2 | 91.9 | 4 | 4919 | 1108 |
+| M0101 | 81.7 | 82.6 | 90.9 | 1 | 836 | 104 |
+| M0703 | 81.2 | 82.9 | 90.3 | 2 | 2248 | 613 |
+| M1301 | 60.9 | 75.0 | 74.3 | 7 | 1964 | 13097 |
+| M1009 | 52.2 | 70.8 | 67.4 | 10 | 1593 | 2898 |
+| M1006 | 52.1 | 80.4 | 71.4 | 6 | 3530 | 6692 |
+| M0210 | 31.7 | 76.2 | 58.2 | 10 | 1785 | 1432 |
+| M1004 | 20.4 | 72.6 | 37.8 | 2 | 216 | 3550 |
+
+VisDrone2019 test:
+
+| Sequence | MOTA | MOTP | IDF1 | IDs | FP | FN |
+|---|---:|---:|---:|---:|---:|---:|
+| uav0000308_00000_v | 74.1 | 84.0 | 87.4 | 0 | 504 | 343 |
+| uav0000119_02301_v | 67.6 | 79.0 | 81.3 | 2 | 230 | 1014 |
+| uav0000306_00230_v | 67.0 | 77.2 | 79.7 | 4 | 1101 | 1210 |
+| uav0000316_01288_v | 64.9 | 80.1 | 80.7 | 1 | 148 | 339 |
+| uav0000315_00000_v | 61.0 | 79.6 | 75.7 | 16 | 2225 | 3103 |
+| uav0000281_00460_v | 52.8 | 77.5 | 67.2 | 19 | 1686 | 4688 |
+| uav0000124_00944_v | 46.3 | 78.7 | 62.5 | 4 | 616 | 18044 |
+| uav0000370_00001_v | 22.7 | 76.7 | 47.0 | 2 | 300 | 1611 |
+| uav0000263_03289_v | 14.9 | 76.8 | 40.9 | 11 | 1247 | 2416 |
+| uav0000073_00600_v | 0.0 | nan | 0.0 | 0 | 0 | 13 |
+
+### Previous configuration (2026-08)
 
 ### 6.1 UAVDT test
 
@@ -386,6 +431,43 @@ Onboard YOLO on a GPU UAV, for reference: 42.5 / 40.8. Matching the tracker's
 rules to the real gap was essential: with the request interval's rules
 instead, async lost to synchronous everywhere.
 
+## 6e. Candidate configuration: Kalman prediction on tracking frames (val)
+
+On tracking frames the system shows and keeps the camera-compensated Kalman
+prediction; FELNet still decides which tracks are present
+(`--tracking-update predict`), with BYTE's low band at 0.1 (re-tuned on val).
+
+**Offline** (τ = 3, HOTA): UAVDT **50.1** (shipping 46.6), VisDrone **60.8**
+(shipping 51.8); ID switches 12 / 173 (shipping 60 / 519).
+
+**Held-out test, run once after freezing on val (2026-11-09):**
+
+| Test | HOTA | MOTA | IDF1 | AssA | DetA | IDs | FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| UAVDT, shipping | 47.8 | 55.4 | 59.7 | 47.1 | 48.7 | 637 | 62.9 |
+| **UAVDT, new** | **61.4** | **66.8** | **80.3** | **68.2** | **55.5** | **42** | 66.1 |
+| VisDrone, shipping | 49.3 | 44.6 | 59.7 | 60.6 | 40.4 | 317 | 31.8 |
+| **VisDrone, new** | **54.7** | **51.5** | **68.3** | **67.7** | **44.5** | **59** | 33.5 |
+
+Against the paper's tables (indicative, splits differ): VisDrone above the
+paper's JMDST and QDTrack on every metric (HOTA 54.7 vs 46.4 / 49.0); UAVDT
+above the paper's JMDST on HOTA (61.4 vs 60.1), IDF1 (80.3 vs 73.5) and ID
+switches (42 vs 170), slightly below on MOTA (66.8 vs 67.3).
+See `project_log.md` 2026-11-09 for the full tables.
+
+**Real time** (HOTA, UAVDT / VisDrone):
+
+| UAV, one-way delay | Shipping | Async + predict |
+|---|---:|---:|
+| GPU, 10 ms | 39.5 / 33.9 | **45.9 / 44.7** |
+| 4 CPU cores, 10 ms | 36.9 / 30.7 | **41.1 / 35.2** |
+| GPU, 50 ms | 28.1 / 1.0 | **41.3 / 39.1** |
+| GPU, 100 ms | 0.0 / 0.0 | **34.1 / 31.5** |
+| 4 CPU cores, 100 ms | 0.0 / 0.0 | **30.7 / 22.3** |
+
+With async + predict, offloading from a GPU UAV beats running YOLO onboard
+(42.5 / 40.8) on both datasets.
+
 ## 7. Parameters the paper does not specify
 
 | Parameter | Paper | Ours |
@@ -409,10 +491,11 @@ embedding dim 16, SSI 64×64.
 
 | Item | State |
 |---|---|
+| Shipping configuration | `--tracking-update predict --byte-low-conf 0.1` added 2026-11-09; test run once: 61.4 / 54.7 HOTA |
 | Phases 1–5, 7–11 | Complete, verified, committed |
 | Phase 6 (MSFP) | Not implemented — `mamba-ssm` PyPI sdist ships without its CUDA sources |
 | Adaptive process noise (SAKF-RCE) | Not implemented — ruled out by §4.2: only 5.9/17.9 % of ID switches are association failures, and those occur at ~0.03 box-heights displacement |
-| Unit tests | 221 passing |
+| Unit tests | 224 passing |
 | Forward error correction (edge/ground link) | Implemented; verified offline and in real time (§6c) |
 | Asynchronous detection (edge/ground) | Implemented (`--async`, `--track-tau auto`); replay exact offline; beats synchronous in every tested setting (§6d) |
 | Splits held out | Test split used once, after config was frozen on val |
@@ -425,5 +508,6 @@ embedding dim 16, SSI 64×64.
 | YOLOv11m at lr0 0.0025 (paper: "default parameters") | +11.1 MOTA val vs yolo11n at default LR |
 | NSA Kalman filter, detection frames only | Paper specifies no Kalman internals |
 | ECC camera-motion compensation | Addresses the failure mode in paper Sec. 3.5.4 |
-| BYTE two-stage association (low band 0.4) | +0.6 / +1.2 HOTA on test; recovers real objects the 0.55 threshold discarded |
+| BYTE two-stage association (low band 0.1 since 2026-11-09; 0.4 before) | recovers real objects the 0.55 threshold discarded |
+| Kalman prediction on tracking frames (FELNet decides presence; its box is not fused) | +3.5 / +9.0 HOTA on val, +13.6 / +5.4 on test (with band 0.1) |
 | Phase 6 (MSFP) absent | Dependency unbuildable; ~1 % by paper's own ablation |

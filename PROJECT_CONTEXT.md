@@ -314,14 +314,18 @@ files describe *what this repository actually does*.
 **Summary as of 2026-10-19**
 
 - **10 of 11 phases implemented.** Phases 1-5 and 7-11 are complete, verified,
-  and committed. 221 tests pass (`python -m unittest discover -s tests`).
+  and committed. 224 tests pass (`python -m unittest discover -s tests`).
 - **Phase 6 (MSFP) is the only gap.** Blocked because the PyPI `mamba-ssm`
   sdist ships without the CUDA sources its own `setup.py` requires — not a
   Windows-specific fault. The paper's ablation puts MSFP at ~1% of the
   metrics, so it was deprioritized rather than allowed to block the project.
   Real paths forward are recorded in `project_log.md`.
-- **Final held-out test results** (one shipping configuration for both
-  datasets, `ARCHITECTURE.md`): UAVDT HOTA 47.8 / MOTA 55.4; VisDrone HOTA
+- **Held-out test results, shipping configuration since 2026-11-09**
+  (`ARCHITECTURE.md`; adds Kalman prediction on tracking frames and BYTE band
+  0.1): UAVDT HOTA 61.4 / MOTA 66.8; VisDrone HOTA 54.7 / MOTA 51.5, at 66.1
+  and 33.5 FPS. Since 2026-10-25 the paper's method is no longer a constraint:
+  new work is our own design, measured against the shipping system. Previous
+  configuration (2026-08): UAVDT HOTA 47.8 / MOTA 55.4; VisDrone HOTA
   49.3 / MOTA 44.6, at 62.9 and 31.8 FPS. Compared with the paper's
   Tables 5-6 (transcribed in `RESULTS_SUMMARY.md` §2): VisDrone matches on MOTA
   and exceeds on HOTA; UAVDT trails. Splits are not the paper's.

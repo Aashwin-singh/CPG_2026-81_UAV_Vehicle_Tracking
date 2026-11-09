@@ -7,7 +7,7 @@ snapshot of the deployment, run the three scripts in three terminals instead;
 this launcher is for experiments and sweeps.
 
 Usage (one line in cmd.exe; everything after the known options goes to the edge):
-    python scripts/run_sim.py --yolo outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt --felnet outputs/felnet_runs/full_run/best.pt --e2g "delay 40ms rate 20mbit loss 1%" --g2e "delay 40ms" --output-root outputs/sim/run1 --datasets uavdt --split val --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.4
+    python scripts/run_sim.py --yolo outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt --felnet outputs/felnet_runs/full_run/best.pt --e2g "delay 40ms rate 20mbit loss 1%" --g2e "delay 40ms" --output-root outputs/sim/run1 --datasets uavdt --split val --conf 0.55 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict
 
 Writes under --output-root: the edge's MOT results/timing/exchanges, plus
 ground.csv, link.csv, logs/{ground,link,edge}.log and run.json.
