@@ -42,47 +42,75 @@ end-to-end.
 
 ## Running it
 
-```powershell
-python scripts/demo.py --source demo_package/clips/uavdt_M0101.mp4 --show
+For the final evaluation, start everything from the menu and follow the
+timed script:
+
+```
+demo_packageinal_demo.bat
 ```
 
-Press `q` to stop. Swap the clip for either VisDrone file to show it
-generalising to a second dataset with no setting changed.
+| File | What it is |
+|---|---|
+| `final_demo.bat` | Numbered menu: preflight, tests, link calibration, the three demos, fallback |
+| `DEMO_SCRIPT.md` | Who shows what, what to say, 10-minute and 5-minute versions, what to do if something fails |
 
-Measured end-to-end on an RTX 4070 Laptop:
+The three demos behind the menu:
 
-| Clip | Resolution | Frames | Playback | Runtime |
-|---|---|---:|---:|---:|
-| `uavdt_M0101.mp4` | 1024x540 | 400 | 31 FPS | ~13 s |
-| `visdrone_uav0000306.mp4` | 680x382 | 420 | **54 FPS** | ~8 s |
-| `visdrone_uav0000308.mp4` | 1280x720 | 230 | 27 FPS | ~8 s |
+```powershell
+python scripts/demo.py --source demo_package/clips/uavdt_M0101.mp4 --show          # tracker view
+python scripts/demo_compare.py --source demo_package/clips/uavdt_M0101.mp4 --show  # base vs ours, side by side
+python scripts/demo_deployment.py                                                  # four link conditions, one table
+```
 
-Open with **uavdt_M0101** — cleanest tracking. Follow with a VisDrone clip to
-show one configuration handling both datasets.
+Keys in a video window: space = pause, `n` = next frame, `s` = slow motion,
+`q` = close. The window plays at the video's own 30 frames per second
+(`--speed 1`); the panel shows the real processing speed, which is about
+twice that on a quiet machine.
 
-## Two things to say
+| Clip | Resolution | Frames | Length |
+|---|---|---:|---:|
+| `uavdt_M0101.mp4` | 1024x540 | 400 | 13 s |
+| `visdrone_uav0000306.mp4` | 680x382 | 420 | 14 s |
+| `visdrone_uav0000308.mp4` | 1280x720 | 230 | 8 s |
 
-**Point at the HUD's second line.** It alternates `DETECT (YOLO+FELNet)` and
-`TRACK (FELNet only)`. That is the paper's core idea visible in real time: full
-detection runs on only 1 frame in 3, and a cheap single-target branch covers
-the rest. It is the best explanatory moment in the demo.
+Open with **uavdt_M0101**: cleanest tracking, and the clearest side-by-side
+(53 identities shown by the base mode against 31 by ours).
 
-**No boxes appear for the first ~4 frames.** A tracklet is emitted only once
-confirmed, which needs N = tau+1 = 4 consecutive present frames. That is the
-paper's rule (A.6), not a defect — but it looks like one if you are not ready
-to say so.
+## What the panel in the window says
+
+* Line 2 alternates `DETECT: YOLO + overlap match` (amber) and
+  `TRACK: Kalman prediction`. The detector runs on 1 frame in 3; on the other
+  two the box is the motion model's prediction.
+* `identities so far` counts the different track numbers shown since the
+  start. A clip has no ground truth, so this is the visible stand-in for
+  identity switches.
+* The coloured line behind each vehicle is its recent path (`--trail`).
+* No boxes appear for the first ~4 frames: a track is shown only once it has
+  been present for N = tau + 1 = 4 frames. That is the rule, not a defect.
 
 ## If the GPU misbehaves
 
-Play `prerendered/*_tracked.mp4` in any media player and keep talking. No
-debugging in front of an audience.
+Menu option **F**, or play the files in `prerendered/` in any media player
+and keep talking. No debugging in front of an audience.
+
+| Fallback file | Replaces |
+|---|---|
+| `prerendered/uavdt_M0101_tracked.mp4`, `visdrone_*_tracked.mp4` | the tracker view |
+| `prerendered/compare_uavdt_M0101.mp4` | the side-by-side |
+| `prerendered/deployment_comparison.txt` | the deployment table |
+
+They were rendered on 2026-11-11 with the final configuration. Menu option
+**R** renders them again; do that on a quiet machine, because the speed shown
+in the videos is measured while rendering. The August renders (previous
+configuration) are kept in `prerendered/old_august_config/`.
 
 ## Configuration on display
 
-YOLOv11m (combined-dataset training, lr0 0.0025) + FELNet + IoU-only
-association + BYTE two-stage matching + NSA Kalman + ECC camera-motion
-compensation, conf 0.55, tau 3. One configuration, both datasets. Full results
-in `RESULTS_SUMMARY.md`.
+YOLOv11m (combined-dataset training, lr0 0.0025) + IoU-only association +
+BYTE two-stage matching (weak band 0.1) + NSA Kalman + ECC camera-motion
+compensation + Kalman prediction on tracking frames (FELNet checks presence),
+conf 0.55, tau 3. One configuration, both datasets. Full results in
+`RESULTS_SUMMARY.md`.
 
-`--appearance`, `--no-nsa`, `--no-cmc` switch the ablations back on if someone
-asks to see a negative result live.
+`--appearance`, `--no-nsa`, `--no-cmc`, `--tracking-update felnet` switch the
+ablations back on if someone asks to see one live.

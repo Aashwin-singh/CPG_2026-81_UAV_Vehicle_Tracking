@@ -107,7 +107,7 @@ Flags (both datasets, one configuration):
 
 ## 6. Verification standards (keep them)
 
-* Tests: `python -m unittest discover -s tests` (must use discover; **224 pass**).
+* Tests: `python -m unittest discover -s tests` (must use discover; **251 pass**).
 * `python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4` -> READY.
 * `python scripts/calibrate_link.py` -> 29/29.
 * **"No behaviour change" must be proven byte-identical** against a reference:

@@ -49,7 +49,7 @@ single-process and the split system — nothing was duplicated.
 
 ## 3. How it was tested — four levels
 
-**Level 1 — unit tests: 224, all passing** (`python -m unittest discover -s tests`).
+**Level 1 — unit tests: 251, all passing** (`python -m unittest discover -s tests`).
 
 | Area | Tests |
 |---|---:|
@@ -60,7 +60,7 @@ single-process and the split system — nothing was duplicated.
 | Protocol, edge/ground nodes, detection cache | 12 |
 | Dual-branch pipeline incl. lost-detection fallback | 11 |
 | Camera, hardware limits, streaming scoring, telemetry | 10 |
-| Data pipeline, demo, export, verification | 24 |
+| Data pipeline, demo, export, verification | 51 |
 
 **Levels 2 and 3 — every component checked against a reference it must match.**
 
@@ -213,6 +213,13 @@ partial labelling makes MOTA strongly negative under real-time scoring.
 
 ## Demo script (~10 minutes)
 
+> **For the final evaluation use `demo_package/final_demo.bat` and
+> `demo_package/DEMO_SCRIPT.md`** (added 2026-11-11): a one-key menu, a
+> side-by-side of the base tracking-frame mode against ours, and a
+> four-condition deployment comparison that shows error correction and
+> asynchronous detection. The script below is the earlier three-terminal
+> version; it still works and shows the three programs separately.
+
 All commands are for **cmd.exe** in VS Code, run from `C:\ML project\UAV_Draft_2`
 with the `jmdst` environment active in **every** terminal
 (`conda activate jmdst`). Before the mentor arrives, open three terminals and
@@ -228,7 +235,7 @@ python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4
 python -m unittest discover -s tests
 ```
 
-Expect `Ran 224 tests ... OK`. Say: four levels of testing (Section 3); this is
+Expect `Ran 251 tests ... OK`. Say: four levels of testing (Section 3); this is
 level 1, and it includes the network relay over real sockets and the
 lost-detection fallback.
 
@@ -283,8 +290,9 @@ packets, loss flag and *why*, RTT — then the run summary.
 python scripts/demo.py --source demo_package/clips/uavdt_M0101.mp4 --show
 ```
 
-Point at the HUD's second line alternating `DETECT` / `TRACK`: YOLO runs on 1
-frame in 3. Boxes appear after ~4 frames — a track is confirmed only after
+Point at the panel's second line alternating `DETECT: YOLO + overlap match` /
+`TRACK: Kalman prediction`: YOLO runs on 1 frame in 3. Keys: space pauses,
+`n` steps one frame. Boxes appear after ~4 frames — a track is confirmed only after
 N = tau + 1 = 4 frames (the paper's rule, not a bug).
 
 **Step 6 — Results.** Open this file's Sections 4–5 and

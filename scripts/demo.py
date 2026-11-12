@@ -19,6 +19,13 @@ Usage (write an annotated video):
 Usage (live window, press q to quit):
     python scripts/demo.py --source data/unified/uavdt/test/M0101 --show
 
+Keys in the live window: space = pause / resume, n = next frame (steps while
+paused), s = slow motion on / off, q or Esc = quit. The window plays at the
+video's own frame rate (--speed 1); inference itself is about twice as fast,
+and the panel reports that speed. A short line behind each vehicle
+(--trail) shows that its identity is kept. For the two-panel comparison of
+the base tracking-frame mode against ours, see scripts/demo_compare.py.
+
 Defaults match the project's shipping configuration (see RESULTS_SUMMARY.md):
 yolo11m low-LR detector, FELNet full_run, IoU-only association, NSA at
 detection frames, ECC camera-motion compensation, BYTE two-stage matching
@@ -166,15 +173,169 @@ def warm_up(tracker, frame_bgr: np.ndarray, rounds: int = 3) -> float:
     return time.perf_counter() - started
 
 
-def draw_hud(frame_bgr: np.ndarray, lines: list[str]) -> None:
+HUD_WHITE = (255, 255, 255)
+HUD_AMBER = (0, 170, 235)  # BGR; marks a detection frame
+HUD_GREY = (190, 190, 190)
+
+
+def draw_hud(frame_bgr: np.ndarray, lines: list[str], colors: list[tuple[int, int, int]] | None = None,
+             width: int = 330) -> None:
+    """Semi-transparent text panel in the top-left corner; one colour per line if given."""
+
     pad, line_h = 8, 22
     box_h = pad * 2 + line_h * len(lines)
     overlay = frame_bgr.copy()
-    cv2.rectangle(overlay, (0, 0), (330, box_h), (0, 0, 0), -1)
+    cv2.rectangle(overlay, (0, 0), (width, box_h), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.55, frame_bgr, 0.45, 0, frame_bgr)
     for i, text in enumerate(lines):
+        colour = colors[i] if colors and i < len(colors) else HUD_WHITE
         cv2.putText(frame_bgr, text, (pad, pad + line_h * (i + 1) - 6),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, colour, 1, cv2.LINE_AA)
+
+
+def branch_text(last_branch: str | None, tracking_update: str = "predict", appearance: bool = False) -> str:
+    """What the tracker did on this frame, in words that match the configuration.
+
+    ``last_branch`` is ``JMDSTTracker.last_branch``: "detect", "track", or
+    "fallback" (a detection was due but no result came, so the frame was
+    tracked). The wording follows the options, so the panel never claims a
+    component ran that did not: FELNet only runs on a detection frame when
+    appearance matching is on, and its box only reaches the track when
+    ``tracking_update`` is ``felnet``.
+    """
+
+    if last_branch == "detect":
+        return "DETECT: YOLO + appearance match" if appearance else "DETECT: YOLO + overlap match"
+    geometry = {
+        "predict": "Kalman prediction",
+        "display": "FELNet box shown",
+        "felnet": "FELNet box fused",
+    }.get(tracking_update, tracking_update)
+    prefix = "TRACK (no reply)" if last_branch == "fallback" else "TRACK"
+    return f"{prefix}: {geometry}"
+
+
+class TrailBook:
+    """Recent box centres per track, drawn as a fading line behind each vehicle.
+
+    A trail makes identity visible: one unbroken line in one colour is one
+    track. Points are image coordinates, so on a moving camera the trail bends
+    with the camera; it is kept short for that reason.
+    """
+
+    def __init__(self, length: int = 20, forget_after: int = 15) -> None:
+        self.length = max(0, int(length))
+        self.forget_after = forget_after
+        self._points: dict[int, list[tuple[int, int]]] = {}
+        self._unseen: dict[int, int] = {}
+
+    def update(self, outputs) -> None:
+        if self.length == 0:
+            return
+        seen = set()
+        for out in outputs:
+            x, y, w, h = (float(v) for v in out.bbox_xywh)
+            points = self._points.setdefault(int(out.track_id), [])
+            points.append((int(round(x + w / 2)), int(round(y + h / 2))))
+            del points[:-self.length]
+            seen.add(int(out.track_id))
+        for track_id in list(self._points):
+            self._unseen[track_id] = 0 if track_id in seen else self._unseen.get(track_id, 0) + 1
+            if self._unseen[track_id] > self.forget_after:
+                del self._points[track_id], self._unseen[track_id]
+
+    def points(self, track_id: int) -> list[tuple[int, int]]:
+        return list(self._points.get(int(track_id), []))
+
+    def draw(self, frame_bgr: np.ndarray, outputs) -> None:
+        """Draw the trail of every track that is shown on this frame."""
+
+        for out in outputs:
+            points = self._points.get(int(out.track_id), [])
+            colour = track_color(out.track_id)
+            for a, b in zip(points, points[1:]):
+                cv2.line(frame_bgr, a, b, colour, 2, cv2.LINE_AA)
+
+
+class IdentityCounter:
+    """How many different track identities have been shown so far.
+
+    With no ground truth on a demo clip this is the visible proxy for identity
+    switches: when a tracker loses a vehicle and picks it up again under a new
+    number, this count goes up although no new vehicle arrived.
+    """
+
+    def __init__(self) -> None:
+        self._seen: set[int] = set()
+
+    def update(self, outputs) -> int:
+        self._seen.update(int(out.track_id) for out in outputs)
+        return len(self._seen)
+
+    @property
+    def count(self) -> int:
+        return len(self._seen)
+
+
+KEY_QUIT, KEY_ESC, KEY_SPACE, KEY_STEP, KEY_SLOW = ord("q"), 27, 32, ord("n"), ord("s")
+KEY_HELP = "space pause | n step | s slow | q quit"
+
+
+class Playback:
+    """Pace a live window at the video's own speed, with pause / step / slow keys.
+
+    Inference is faster than the footage (55-66 FPS against 30), so an unpaced
+    window plays a clip at about twice real speed. ``speed`` 1.0 shows it at
+    the source frame rate, 0 as fast as the machine allows.
+    """
+
+    def __init__(self, fps: float, speed: float = 1.0, slow_factor: float = 0.25) -> None:
+        self.fps = fps if fps and fps > 0 else 30.0
+        self.speed = speed
+        self.slow_factor = slow_factor
+        self.paused = False
+        self.slow = False
+        self.quit = False
+        self._step = False
+        self._last: float | None = None
+
+    @property
+    def interval(self) -> float:
+        """Seconds each frame should stay on screen."""
+
+        if self.speed <= 0:
+            return 0.0
+        return 1.0 / (self.fps * self.speed * (self.slow_factor if self.slow else 1.0))
+
+    def on_key(self, key: int) -> None:
+        if key in (KEY_QUIT, KEY_ESC):
+            self.quit = True
+        elif key == KEY_SPACE:
+            self.paused = not self.paused
+        elif key == KEY_STEP:
+            self.paused, self._step = True, True
+        elif key == KEY_SLOW:
+            self.slow = not self.slow
+
+    def wait(self, wait_key=None, clock=time.perf_counter) -> bool:
+        """Hold the frame until the next one is due. False means quit."""
+
+        wait_key = wait_key or cv2.waitKey
+        deadline = (clock() if self._last is None else self._last) + self.interval
+        while True:
+            remaining = deadline - clock()
+            self.on_key(wait_key(max(1, int(remaining * 1000)) if not self.paused else 30) & 0xFF)
+            if self.quit:
+                return False
+            if self.paused:
+                if self._step:
+                    self._step = False
+                    break
+                continue
+            if clock() >= deadline:
+                break
+        self._last = clock()
+        return True
 
 
 # ------------------------------------------------------------------------ main
@@ -204,6 +365,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tracking-update", default="predict", choices=["felnet", "display", "predict"],
                         help="Tracking frames: predict (default) shows the Kalman prediction; felnet fuses FELNet's box.")
     parser.add_argument("--no-hud", action="store_true", help="Hide the overlay panel.")
+    parser.add_argument("--speed", type=float, default=1.0,
+                        help="Playback speed of the --show window: 1 = the video's own frame rate (default), "
+                             "0 = as fast as the machine allows. Does not affect --output or the FPS report.")
+    parser.add_argument("--trail", type=int, default=20,
+                        help="Length, in frames, of the line drawn behind each vehicle (0 = off).")
     parser.add_argument(
         "--warmup",
         type=int,
@@ -252,6 +418,9 @@ def main() -> None:
     inference_seconds = 0.0
     started = time.perf_counter()
     index = 0
+    trails = TrailBook(args.trail)
+    identities = IdentityCounter()
+    playback = Playback(src_fps, args.speed)
 
     try:
         for frame_bgr in frames:
@@ -269,16 +438,26 @@ def main() -> None:
             outputs = tracker.process_frame(image, (width, height))
             inference_seconds += time.perf_counter() - t0
 
+            trails.update(outputs)
+            trails.draw(frame_bgr, outputs)
             draw_outputs(frame_bgr, outputs)
+            identities.update(outputs)
             if not args.no_hud:
                 inference_fps = (index + 1) / inference_seconds if inference_seconds else 0.0
-                draw_hud(frame_bgr, [
+                detected = tracker.last_branch == "detect"
+                lines = [
                     f"frame {index}" + (f" / {total}" if total else ""),
-                    # The dual-branch schedule is the paper's core idea, so make
-                    # it visible: full detection only every tau-th frame.
-                    "DETECT (YOLO+FELNet)" if index % args.tau == 0 else "TRACK (FELNet only)",
-                    f"tracks: {len(outputs)}    {inference_fps:.1f} FPS (inference)",
-                ])
+                    # The dual-branch schedule is the core idea, so make it
+                    # visible: the detector runs only on every tau-th frame.
+                    branch_text(tracker.last_branch, args.tracking_update, args.appearance),
+                    f"vehicles: {len(outputs)}   identities so far: {identities.count}",
+                    f"{inference_fps:.1f} FPS (inference)",
+                ]
+                colors = [HUD_WHITE, HUD_AMBER if detected else HUD_WHITE, HUD_WHITE, HUD_WHITE]
+                if args.show:
+                    lines.append(KEY_HELP + ("   [SLOW]" if playback.slow else ""))
+                    colors.append(HUD_GREY)
+                draw_hud(frame_bgr, lines, colors, width=400)
 
             if args.output:
                 if writer is None:
@@ -291,8 +470,8 @@ def main() -> None:
                 writer.write(frame_bgr)
 
             if args.show:
-                cv2.imshow("JMDST", frame_bgr)
-                if cv2.waitKey(1) & 0xFF == ord("q"):
+                cv2.imshow("UAV vehicle tracking", frame_bgr)
+                if not playback.wait():
                     break
 
             index += 1

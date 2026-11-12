@@ -6,6 +6,68 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## System frozen; demonstration improved (2026-11-11)
+
+**Decision (user, 2026-11-11):** the system is frozen at the 2026-11-09
+shipping configuration for the final evaluation (2026-12-05). Pedestrians and
+the official splits move to future work unless the mentor asks otherwise. No
+file under `jmdst/` changed today; everything below is presentation code,
+tests for it, and documents.
+
+**Demonstration.** The old demo did not show the main findings and its panel
+still described the previous system ("DETECT (YOLO+FELNet)" / "TRACK (FELNet
+only)"). New and changed:
+
+* `scripts/demo.py`: the panel text now follows the configuration
+  (`branch_text`, from `tracker.last_branch`); the window plays at the video's
+  own frame rate (`--speed`, default 1) with pause / step / slow keys
+  (`Playback`); a short trail behind each vehicle (`--trail`); a count of
+  identities shown so far.
+* `scripts/demo_compare.py` (new): two trackers on one clip, identical except
+  `--tracking-update` (left `felnet`, right `predict`). One shared YOLO result
+  and one shared ECC estimate per frame, so both sides get the same
+  detections. On `uavdt_M0101.mp4` (400 frames) the base side shows 53
+  identities and ours 31; `visdrone_uav0000306` 57 vs 49; `uavdt` is the one
+  to present. Sharing the ECC estimate did not change the counts.
+* `scripts/demo_deployment.py` (new): the ground station once, then link +
+  UAV per condition, real time, final tracker flags, GPU UAV, whole clip.
+  Measured twice today (busy machine, 77 s per comparison):
+
+  | link condition | sent | on time | camera frames processed |
+  |---|---:|---:|---:|
+  | 2% loss, no protection | 65-67 | 0-1 (0-2%) | 193-200 / 400 |
+  | 2% loss, `--fec 0.1` | 86-87 | 100% | 257-260 / 400 |
+  | 100 ms each way, waiting (150 ms deadline) | 67 | 0% (all late) | 200 / 400 |
+  | 100 ms each way, `--async --tau 1 --replay coast --track-tau auto --deadline-ms 400` | 47 | 98% | 400 / 400 |
+
+  No accuracy is printed: a clip has no ground truth.
+* `demo_package/final_demo.bat` (one-key menu, uses the env's python.exe
+  directly), `demo_package/DEMO_SCRIPT.md` (timed 10- and 5-minute scripts,
+  failure plan). Fallback videos re-rendered with the final configuration
+  (`demo_package/prerendered/`; the August renders moved to
+  `old_august_config/`).
+
+**Tests: 251 pass** (224 + 13 in `test_demo.py`, 6 in `test_demo_compare.py`,
+8 in `test_demo_deployment.py`). The count was updated in ARCHITECTURE.md,
+CONTINUATION.md, PROJECT_CONTEXT.md, RESULTS_SUMMARY.md, MENTOR_BRIEF.md, the
+study pack, the report, the slides and the poster.
+
+**Found, not fixed (frozen code):** `edge_node.py --source <video> --realtime
+--max-frames N` crashes with `IndexError` at `job.frame_ids[k]`. The camera
+process always plays the whole video file, while `clip_job` truncates
+`frame_ids` to N. Dataset sequences are not affected (their image list is
+truncated too), so no reported result depends on it. `demo_deployment.py`
+avoids it by never shortening the clip.
+
+**Machine state today, timing not usable:** desktop apps were holding the GPU
+(Brave, WhatsApp, PredatorSense). `demo.py` inference measured 27-33 FPS
+against 55-66 on a quiet machine; the FPS shown inside the fallback videos is
+therefore low. Re-render them on a quiet machine (menu option R).
+
+**Deliverables written today** (all uncommitted): `docs/study/` (team study
+pack), `report/` (LaTeX draft, not yet compiled), `presentation/` (21 slides),
+`poster/` (A1).
+
 ## New shipping configuration adopted (2026-11-09)
 
 User decision after the test run below: the shipping configuration is now
