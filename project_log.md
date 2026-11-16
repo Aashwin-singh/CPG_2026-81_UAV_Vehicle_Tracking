@@ -6,6 +6,690 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## Workplan Stage 1 started: detector training set exported (2026-11-12)
+
+The user approved starting Stage 1 and the training order in
+`docs/WORKPLAN.md` (night 1: detector with the current recipe at 640; night 2:
+FELNet; night 3: detector at a larger input; night 4: ignore regions greyed
+out). Decision carried over from Stage 0: UAVDT is trained on the official
+tracking ground truth with cars, trucks and buses.
+
+**Step 1.1, export.** `python scripts/export_yolo_dataset.py --unified-root
+data/unified_official --output-root data/yolo_official --splits train val`.
+The test split is deliberately not exported.
+
+| | images | VisDrone boxes (car / van / truck / bus) | UAVDT boxes (car / truck / bus) |
+|---|---:|---|---|
+| train | 45,375 | 505,301 / 46,940 / 30,498 / 9,653 | 309,922 / 15,123 / 4,943 |
+| val | 5,815 | 31,821 / 6,842 / 1,359 / 264 | 84,711 / 2,368 / 5,844 |
+
+Checked: 81 training and 12 validation sequences, none of them an official
+test sequence; object total 1,055,589, equal to the converted root; every
+image has a label file; one UAVDT frame drawn and looked at
+(`outputs/official/yolo_official_sample_uavdt.jpg`). The previous training
+set had 25,742 images.
+
+**Seen in that frame, to keep in mind:**
+
+* Parked cars in the car parks are clearly visible and unlabelled. They lie
+  in UAVDT's ignore regions, so training teaches them as background. This is
+  what night 4 tests.
+* A van-shaped vehicle carries UAVDT's "truck" label and another is a "car".
+  UAVDT has no van class and VisDrone does, so one detector trained on both
+  gets mixed signals on car / van / truck. It does not affect the UAVDT
+  score, which ignores class, but it can cost on VisDrone, which is scored
+  per class. One frame is not a measurement; check the per-class validation
+  numbers of the night 1 detector on VisDrone.
+
+**Step 1.2, command for night 1** (same recipe as `retrain_aug_m_lowlr`, read
+back from its `args.yaml`):
+
+    python scripts/train_yolo.py --data data/yolo_official/dataset.yaml --model yolo11m.pt --epochs 150 --patience 20 --batch 8 --optimizer MuSGD --lr0 0.0025 --momentum 0.9 --warmup-bias-lr 0.0 --strong-aug --name official_m_lowlr
+
+Smoke-tested on 2% of the data for one epoch: it loads both splits, trains and
+validates (5,815 images, 133,209 boxes). Time estimate, from the previous
+run's 796 s per epoch for 25,742 images: about 23 minutes per epoch. The
+previous run peaked at epoch 1 and stopped at epoch 21; if this one behaves
+the same it takes about 8 hours, and longer if it keeps improving.
+
+### Night 4: ablations on official validation data; report in the college format (2026-11-16)
+
+The user ran the three ablation commands. The pedestrian probe detector
+(`official5_m_lowlr_960`) was **not** run; its data (`data/unified5`,
+`data/yolo_official5`) and command are ready.
+
+**Ablations** (`outputs/official/ablations_det960/`: `components.md`,
+`appearance.md`, `tau.md`). Detector `official_m_lowlr_960`, FELNet
+`official_full_run`, input 960, conf 0.55; MOTA / IDF1 / HOTA, official
+protocols, TrackEval matching. One thing differs from the full system per
+row.
+
+| Configuration | UAVDT | IDs | VisDrone | IDs | VisDrone MOTA, 6 videos |
+|---|---|---:|---|---:|---:|
+| **Full system** | 77.4 / 85.7 / 66.0 | 45 | 34.7 / 58.5 / 48.3 | 45 | 46.6 |
+| tracking update `felnet` (base) | 68.9 / 65.5 / 52.2 | 465 | 21.7 / 47.3 / 40.5 | 199 | 34.7 |
+| tracking update `display` | 72.6 / 83.3 / 62.4 | 101 | 29.8 / 56.0 / 45.4 | 81 | 40.6 |
+| appearance matching on | 77.0 / 81.0 / 62.9 | 289 | 34.8 / 57.9 / 47.7 | 72 | 46.7 |
+| no NSA | 77.2 / 85.3 / 65.3 | 50 | 33.2 / 57.8 / 47.4 | 51 | 44.8 |
+| no CMC | 77.6 / 85.6 / 65.8 | 33 | 24.4 / 45.4 / 38.4 | 219 | 32.4 |
+| no BYTE | 73.2 / 81.4 / 62.5 | 92 | 30.9 / 54.5 / 45.6 | 57 | 41.9 |
+
+| tau | UAVDT | IDs | VisDrone | IDs | VisDrone MOTA, 6 videos |
+|---:|---|---:|---|---:|---:|
+| 1 | 77.7 / 83.4 / 65.2 | 115 | 38.4 / 58.7 / 49.3 | 76 | 50.2 |
+| 2 | 78.0 / 85.0 / 65.9 | 63 | 36.4 / 59.2 / 49.1 | 46 | 48.4 |
+| 3 | 77.4 / 85.7 / 66.0 | 45 | 34.7 / 58.5 / 48.3 | 45 | 46.6 |
+| 4 | 76.6 / 85.1 / 65.3 | 26 | 31.9 / 56.9 / 47.0 | 40 | 45.6 |
+| 6 | 74.7 / 84.0 / 64.2 | 25 | 27.4 / 53.5 / 44.5 | 26 | 39.3 |
+
+Full-system extras: UAVDT MOTP 80.0, DetA 62.4, AssA 69.8, FP 6,176, FN
+14,809; VisDrone MOTP 80.2, DetA 35.7, AssA 65.8, FP 6,288, FN 19,883;
+VisDrone per class MOTA car 40.3, van 14.7, truck 5.8, bus 23.1; VisDrone
+with class ignored MOTA 47.6, IDF1 65.7, HOTA 52.9.
+
+Reading.
+
+* Every Phase I finding repeats. Predicted box against FELNet box: +8.5 MOTA,
+  +20.2 IDF1, +13.8 HOTA on UAVDT; +13.0 / +11.2 / +7.8 on VisDrone. The
+  `display` row again shows that fusing the box into the state does most of
+  the damage.
+* Overlap matching still beats appearance matching: appearance costs 3.1 HOTA
+  and 4.7 IDF1 on UAVDT and multiplies identity switches by six; on VisDrone
+  it costs 0.6 HOTA.
+* CMC: 10.3 MOTA and 9.9 HOTA on VisDrone, nothing on the UAVDT validation
+  videos. BYTE: 3.5 HOTA on UAVDT, 2.7 on VisDrone. NSA: 0.7 and 0.9 HOTA.
+* tau: on UAVDT, tau = 3 is as accurate as detecting on every frame (HOTA
+  66.0 against 65.2, fewer identity switches). On VisDrone every extra
+  detection helps: MOTA 38.4 at tau = 1, 34.7 at 3, 27.4 at 6.
+* The frame rates in the timing files of these runs (24.5 FPS UAVDT, 16.1
+  VisDrone for the full system) were taken on a machine in use and are not
+  reportable. Speed at input 960 still needs an idle-machine measurement.
+
+**College guidelines arrived** (Thapar Institute of Engineering and
+Technology, CSE department), in `C:\Users\ACER\Desktop\Capstone\Final
+eval\Guidelines from college\`: `Report Format Guidelines`, `Capstone File
+End Sem` (the required chapter structure), `IEEE-reference-style-guide`,
+`Guidelines PPT Poster Video`, and `Capstone.zip` (their LaTeX template and
+logo).
+
+**New report, `capstone_report/`** (bundle `capstone_report_overleaf.zip`).
+The college wants a seven-chapter capstone report, not a research paper, so
+it is a new document; `report/` (the IEEE-format paper draft) is untouched.
+A4, 1.5 inch left margin, Times 12, 1.5 spacing, 16 / 14 pt headings, 10 pt
+tables and captions, IEEE references. Chapters: Introduction, Requirement
+Analysis (literature table per member, SRS, cost, risk), Methodology, Design
+Specifications, Implementation and Experimental Results (data, metrics,
+workflow, algorithms, deployment, screenshots, testing process, results in
+two phases, inferences, validation of objectives), Conclusions, Project
+Metrics (peer matrix, roles, schedule, SO mapping, analytical assessment),
+references, plagiarism page, SDG mapping. About 22,000 words, 17 figures, 30
+tables, 3 algorithms. Results are presented as Phase I (own splits, test run
+done) and Phase II (official splits, validation only; the test run is marked
+as still to be made). Not compiled (no LaTeX here); static checks pass.
+Eleven `\todo` markers list what the team must fill: see
+`capstone_report/README.md`.
+
+**Slides and poster no longer match the college's rules.** Slides: 10 to 12
+minutes, fewer than 20 slides, in a given order (title, contents, background,
+scope, objectives, literature survey, architecture, tools, snapshots,
+flexible content, highlights, learning, individual roles); ours has 21.
+Poster: A3 landscape, text at least 18 pt, graphs in place of tables; ours is
+A1 portrait. Video: title card for 10 seconds, modules, inputs, how to start
+and stop, execution, results. All three are still to be redone.
+
+**Handover.** `docs/HANDOVER.md` is a self-contained summary for a new
+session.
+
+### Night 3: threshold, single-dataset detectors, the central ablation (2026-11-16)
+
+**Threshold of the 960 detector** (`official_m_lowlr_960`, input 960,
+official FELNet; MOTA / IDF1 / HOTA; `outputs/official/sweep_night3/` plus
+the 0.55 row of night 2):
+
+| conf | UAVDT | VisDrone, 7 videos | VisDrone MOTA, 6 videos |
+|---:|---|---|---:|
+| 0.35 | 77.2 / 83.0 / 64.8 | 30.9 / 57.4 / 47.6 | 43.5 |
+| 0.45 | 77.6 / 84.4 / 65.4 | 33.3 / 58.4 / 48.2 | 45.4 |
+| **0.55** | 77.4 / 85.7 / **66.0** | 34.7 / 58.5 / **48.3** | **46.6** |
+| 0.65 | 75.6 / 85.7 / 65.5 | 35.2 / 58.2 / 48.1 | 46.5 |
+| 0.75 | 69.5 / 82.1 / 62.7 | 31.6 / 52.8 / 45.7 | 41.4 |
+
+**0.55 stays**, for both datasets: best HOTA on each, flat MOTA between 0.45
+and 0.65. One threshold for both benchmarks survives the move to the official
+data.
+
+**Single-dataset detectors** (same recipe, input 960, patience 5).
+`official_visdrone_m_960`: 7 epochs, 2.9 h, best at epoch 2.
+`official_uavdt_m_960`: 9 epochs, 3.3 h, best at epoch 4. Each scored on its
+own dataset at conf 0.55:
+
+| Detector | Detector, class-agnostic mAP50 / mAP50-95 | Tracking MOTA / IDF1 / HOTA |
+|---|---|---|
+| joint, on VisDrone val | 0.727 / 0.449 | 34.7 / 58.5 / 48.3 (6 videos: 46.6) |
+| VisDrone only | 0.722 / 0.435 | 35.5 / 60.3 / 48.5 (6 videos: 46.5) |
+| joint, on UAVDT val | 0.913 / 0.542 | 77.4 / 85.7 / 66.0 |
+| UAVDT only | 0.899 / 0.522 | 75.4 / 85.0 / 65.3 |
+
+On VisDrone it is a tie; on UAVDT the joint detector is better by 2 MOTA.
+**The joint detector is kept**, and with it one detector for both datasets.
+
+The class question got a partial answer. With the VisDrone-only detector a
+van is given the right class 34.7% of the time against 24.9% (called a car
+25.3% against 31.4%), and a truck 50.5% against 35.7%. So UAVDT's labelling
+does cost some van and truck accuracy on VisDrone. But the VisDrone-only
+detector never finds a bus as a bus (0 of 264 boxes; 1.6% of VisDrone's
+training boxes are buses), where the joint one gets 25.8%. Per class MOTA,
+VisDrone only / joint: car 40.2 / 40.3, van 19.5 / 14.7, truck 11.9 / 5.8,
+bus 0.0 / 23.1. The gains and the loss cancel in the pooled score.
+
+**The central ablation, on the official validation data**
+(`outputs/official/ablations_det960/tracking_update.md`). Same detector,
+FELNet, threshold and input; only what a tracking frame does with the box:
+
+| Tracking frames | UAVDT MOTA / IDF1 / HOTA | IDs | VisDrone MOTA / IDF1 / HOTA | IDs | VisDrone MOTA, 6 videos |
+|---|---|---:|---|---:|---:|
+| FELNet's box fused into the state (`felnet`, the base method) | 68.9 / 65.5 / 52.2 | 465 | 21.7 / 47.3 / 40.5 | 199 | 34.7 |
+| **Kalman prediction kept (`predict`, ours)** | **77.4 / 85.7 / 66.0** | **45** | **34.7 / 58.5 / 48.3** | **45** | **46.6** |
+
++8.5 MOTA, +20.2 IDF1, +13.8 HOTA on UAVDT; +13.0 MOTA, +11.2 IDF1, +7.8 HOTA
+on VisDrone; identity switches down by a factor of ten and of four. The
+finding the report is built on repeats with new weights, new sequences and
+the official scoring. This was the most important check of Stage 1.
+
+**Where Stage 1 ends.** Configuration: detector `official_m_lowlr_960`,
+FELNet `official_full_run`, input 960, `--conf 0.55 --no-appearance --nsa
+--cmc --byte --byte-low-conf 0.1 --tracking-update predict`, tau 3. Official
+validation: UAVDT 77.4 / 85.7 / 66.0; VisDrone (four vehicle classes, per
+class) 34.7 / 58.5 / 48.3, and 46.6 MOTA on the six videos that are not 4K.
+Not measured yet: speed at input 960 (the detector takes about twice as long
+per frame as at 640; needs a quiet machine).
+
+**Five-class root for a pedestrian probe.** `prepare_dataset.py visdrone
+--with-pedestrians` keeps VisDrone's pedestrian class as class 4 (vehicle ids
+unchanged; "people", the non-walking class, is not part of the official
+protocol and stays unlabelled). `data/unified5/` holds train and validation
+only: VisDrone with 234,305 + 32,404 pedestrian boxes, UAVDT as in the
+official root. `data/yolo_official5/` is its export; the dataset file names
+five classes because the export now reads class names from the data root.
+The tracker, FELNet and the VisDrone scorer are not five-class yet: this is
+enough for one detector run that answers two questions before any of that is
+built. Can the detector find pedestrians at all, and what does a fifth class
+cost the vehicles?
+
+**Tools.** `sweep_official_val.py` now also sweeps `--tracking-update`,
+`--appearance` and `--drop nsa|cmc|byte`, prints VisDrone MOTA over the six
+ordinary videos, and takes `--label` so several tables share one folder of
+cached results. Tests: 339 pass. (One timing-sensitive test failed once while
+a tracker job was using the GPU and passed on the next two runs; I did not
+catch its name.)
+
+**Next (night 4).** (1) The remaining ablations on official validation data:
+tracking-update `display`, each of NSA, CMC and BYTE switched off, appearance
+matching on, and tau 1, 2, 4, 6. (2) The pedestrian probe detector
+`official5_m_lowlr_960`. Both smoke-tested or run in part.
+
+### Night 2: FELNet, the validation sweep, the 960 detector (2026-11-15)
+
+**FELNet `official_full_run`.** 50 epochs in 25 minutes, final loss 6.29 (the
+old `full_run`: 6.41). At conf 0.55, input 640, the scores are those of the
+old FELNet (UAVDT 76.1 / 85.6 / 64.7 both; VisDrone 33.0 / 57.3 / 46.7 against
+32.7 / 57.1 / 46.7). Expected: with `--no-appearance --tracking-update
+predict` FELNet only decides whether a track is still present. It is adopted
+because the old one had seen official test sequences.
+
+**Sweep, night 1 detector (trained at 640), new FELNet**
+(`outputs/official/sweep_night2/`; MOTA / IDF1 / HOTA; VisDrone per class):
+
+| conf | input | UAVDT | UAVDT FP / FN | VisDrone | VisDrone FP / FN |
+|---:|---:|---|---|---|---|
+| 0.25 | 640 | 72.5 / 81.1 / 62.8 | 13,635 / 11,741 | 13.0 / 50.6 / 42.9 | 16,121 / 18,689 |
+| 0.25 | 960 | 76.7 / 82.8 / 65.0 | 13,800 / 7,632 | 13.1 / 50.4 / 42.7 | 18,765 / 15,993 |
+| 0.35 | 640 | 74.9 / 82.9 / 63.9 | 10,619 / 12,603 | 20.3 / 53.0 / 44.2 | 12,876 / 19,050 |
+| 0.35 | 960 | 78.6 / 84.3 / 65.9 | 11,154 / 8,563 | 18.2 / 52.2 / 43.9 | 15,940 / 16,775 |
+| 0.45 | 640 | 77.0 / 85.1 / 64.8 | 7,359 / 13,971 | 29.9 / 56.2 / 45.9 | 8,724 / 19,364 |
+| 0.45 | 960 | 78.9 / 85.7 / 66.4 | 9,621 / 9,866 | 21.8 / 54.7 / 45.1 | 13,102 / 18,225 |
+| 0.55 | 640 | 76.1 / 85.6 / 64.7 | 5,802 / 16,409 | 33.0 / 57.3 / 46.7 | 6,650 / 20,209 |
+| 0.55 | 960 | **79.1 / 87.1 / 67.1** | 7,812 / 11,557 | 28.0 / 56.5 / 46.4 | 9,926 / 18,913 |
+
+* Lowering the threshold does not help. On VisDrone the misses barely move
+  (20,209 at 0.55, 18,689 at 0.25) while false positives more than double.
+  Both datasets are best at 0.55 of the values tried, and VisDrone is still
+  rising there, so 0.65 and 0.75 need trying.
+* Input 960 with the same weights: UAVDT +3.0 MOTA, +2.4 HOTA. VisDrone
+  looks worse, but see the next point.
+
+**The VisDrone validation set has an outlier.** `uav0000268_05773_v` is a
+3840 x 2160 video: the only 4K video in VisDrone-MOT (train goes up to
+2720 x 1530, test-dev too; read from the image sizes, nothing was run on
+test). It holds 11,084 of the 40,150 validation vehicle boxes, 27%. A car on
+its overpass is about 50 px wide in the frame and 8 px after shrinking to
+640; the detector finds 26% of that video's vehicles against 70 to 86% in the
+other videos (detector alone, conf 0.25). `evaluate.py` now prints a
+per-video table for this reason.
+
+| conf 0.55 | VisDrone val MOTA, all 7 videos | without the 4K video | 4K video alone |
+|---|---:|---:|---:|
+| trained 640, input 640 | 33.0 | 43.5 | 5.3 |
+| trained 640, input 960 | 28.0 | 43.5 | -12.6 |
+| **trained 960, input 960** | **34.7** | **46.6** | 3.5 |
+
+So input 960 with the 640-trained weights is a tie on the six ordinary
+videos and loses only on the 4K one, where it adds false boxes without
+finding more vehicles. **Working rule from here on: VisDrone validation is
+reported both ways, and where the two disagree the six-video number decides,
+because neither training nor test data contains a 4K video.** The 4K video
+stays in the set and in every table.
+
+Checked and ruled out: the overlap-suppression threshold of 0.2 inherited
+from the base paper. Detector recall on VisDrone validation is 0.622 with it
+and 0.638 with 0.7.
+
+**Where VisDrone errors come from** (`scripts/diagnose_visdrone_errors.py`,
+new; night 1 detector, conf 0.55, input 640):
+
+| Ground truth | right class | wrong class | not found |
+|---|---:|---:|---:|
+| car (31,739) | 56.9% | 0.8% | 42.3% |
+| van (6,788) | 21.2% | 33.2% (30.6% as car) | 45.6% |
+| truck (1,359) | 27.4% | 0.4% | 72.1% |
+| bus (264) | 28.0% | 58.0% (57.2% as car) | 14.0% |
+
+Of the boxes reported as "car", 76.5% are cars, 8.8% sit on vans and 13.2%
+on nothing. 461 result boxes sit on tricycles and awning-tricycles, classes
+that are annotated but not scored. A second weak video is
+`uav0000182_00000_v` (MOTA 9 to 15, 8,177 boxes).
+
+**Detector trained at 960, `official_m_lowlr_960`.** 7 epochs in 5.6 hours,
+best at epoch 2 (mAP50 0.504, mAP50-95 0.322). Against the 640-trained
+weights run at 960, class-agnostic: VisDrone mAP50 0.727 against 0.713,
+mAP50-95 0.449 against 0.426, precision 0.804 against 0.766; UAVDT 0.913 /
+0.542 against 0.910 / 0.533. Truck and bus improve most (VisDrone truck mAP50
+0.350 from 0.256, UAVDT truck 0.267 from 0.107).
+
+Tracking, conf 0.55 (`outputs/official/sweep_night2_det960/`):
+
+| Detector | UAVDT MOTA / IDF1 / HOTA | FP / FN | VisDrone MOTA / IDF1 / HOTA | FP / FN |
+|---|---|---|---|---|
+| trained 640, input 640 | 76.1 / 85.6 / 64.7 | 5,802 / 16,409 | 33.0 / 57.3 / 46.7 | 6,650 / 20,209 |
+| trained 640, input 960 | 79.1 / 87.1 / 67.1 | 7,812 / 11,557 | 28.0 / 56.5 / 46.4 | 9,926 / 18,913 |
+| trained 960, input 960 | 77.4 / 85.7 / 66.0 | 6,176 / 14,809 | 34.7 / 58.5 / 48.3 | 6,288 / 19,883 |
+
+The 960-trained detector is the best on VisDrone and second on UAVDT, where
+it is more cautious at the same threshold (fewer false positives, more
+misses). Its own threshold has not been swept yet, so this is not a verdict
+on UAVDT.
+
+**Reading.**
+
+* The gate of Stage 1 is met in substance: a detector and a FELNet trained
+  on the official training data, with validation numbers under the official
+  protocols.
+* UAVDT: 76 to 79 MOTA, 86 to 87 IDF1 on unseen videos. Larger input is a
+  real gain.
+* VisDrone: 43 to 47 MOTA on the six ordinary videos, per class. The
+  remaining loss is class (vans called cars) and two hard videos.
+* Van against car is the one error with a likely cause we can test. UAVDT
+  has no van class, so a van there is labelled "car" (or "truck"), and a
+  detector trained on both datasets is taught that van-shaped vehicles are
+  cars in half of what it sees. The 2026-07 comparison of a VisDrone-only
+  detector with the joint one found no difference, but it ignored class.
+  Under per-class scoring the question is open again.
+
+**New tools.** `scripts/diagnose_visdrone_errors.py`; per-video table and
+`per_sequence` in `evaluate.py --protocol visdrone-official`. Single-dataset
+exports `data/yolo_official_visdrone/` (24,201 / 2,846 images) and
+`data/yolo_official_uavdt/` (21,174 / 2,969). Tests: 328 pass.
+
+**Next (night 3), in this order.** (1) Threshold sweep for the 960 detector:
+conf 0.35, 0.45, 0.65, 0.75 at input 960. (2) `official_visdrone_m_960`:
+the same recipe on VisDrone only, to test the class conflict. (3)
+`official_uavdt_m_960`: the same on UAVDT only. Both training commands
+smoke-tested.
+
+### Night 1 detector `official_m_lowlr`: what the numbers mean (2026-11-14)
+
+**The run.** 21 epochs, 7.5 hours, stopped by early stopping. Best at
+**epoch 1**: mAP50 0.458, mAP50-95 0.280 on the whole official validation
+split; by epoch 21, 0.366 and 0.224. Training loss fell throughout,
+validation classification loss rose (1.03 to 1.15), validation box loss fell
+slightly (1.40 to 1.31).
+
+**That headline number mixes two datasets and averages four classes, and it
+hides what happened.** `scripts/val_detector_by_dataset.py` (new) scores each
+dataset's validation images separately, per class and class-agnostic:
+
+| Weights, input 640 | VisDrone, class-agnostic mAP50 / mAP50-95 / recall | UAVDT, class-agnostic mAP50 / mAP50-95 / recall |
+|---|---|---|
+| epoch 1 (`best.pt`) | 0.664 / 0.390 / 0.595 | 0.898 / 0.509 / 0.857 |
+| epoch 21 (`last.pt`) | 0.644 / 0.404 / 0.572 | 0.884 / 0.521 / 0.828 |
+
+Finding vehicles barely changed in 20 epochs. What moved the headline is the
+class of the box, on a validation set where a class can sit in one or two
+videos: UAVDT bus mAP50 0.608 to 0.288, VisDrone truck 0.263 to 0.186,
+VisDrone bus 0.583 to 0.755. Per class at epoch 1 (mAP50): VisDrone car
+0.625, van 0.345, truck 0.263, bus 0.583; UAVDT car 0.892, truck 0.087, bus
+0.608. So: the epoch-1 weights are a sound detector of vehicles, and a weak
+classifier of vehicle type. Further epochs do not help, which is why later
+runs use patience 5.
+
+**Tracking on the official validation split** (shipping configuration,
+conf 0.55, `--write-class`, official protocols, TrackEval matching; FELNet
+is still the old `full_run`). The old detector `retrain_aug_m_lowlr` is shown
+for reference only: it was trained on two of the five UAVDT validation
+sequences and six of the seven VisDrone ones.
+
+| | UAVDT val MOTA / IDF1 / HOTA | IDs | FP | FN |
+|---|---|---:|---:|---:|
+| new detector | 76.1 / 85.6 / 64.7 | 29 | 5,793 | 16,426 |
+| old detector | 74.5 / 84.6 / 65.6 | 26 | 5,732 | 17,900 |
+
+UAVDT MOTA per sequence, new / old: M0501 45.4 / 35.1, M1006 59.6 / 55.2,
+M1202 69.0 / 73.7 (none of these seen by the old detector); M0702 90.8 /
+88.1, M1002 66.7 / 75.1 (both in the old detector's training set).
+
+| VisDrone val (four vehicle classes) | per class, pooled: MOTA / IDF1 / HOTA | class ignored: MOTA / IDF1 / HOTA |
+|---|---|---|
+| new detector | 32.7 / 57.1 / 46.7 | 45.6 / 64.5 / 51.1 |
+| old detector (trained on 6 of these 7 videos) | 48.7 / 67.9 / 54.5 | 53.5 / 70.5 / 56.1 |
+
+On the one VisDrone validation video the old detector never saw
+(`uav0000137_00458_v`), per-class MOTA is 71.5 new against 70.0 old.
+
+How VisDrone ground-truth boxes are reported by the new detector (old in
+brackets):
+
+| Ground truth | right class | as car | missed |
+|---|---:|---:|---:|
+| car (31,739) | 56.9% (62.0) | | 42.3% (37.0) |
+| van (6,788) | 21.0% (56.0) | 30.6% (9.4) | 45.8% (34.6) |
+| truck (1,359) | 28.3% (79.0) | 0.4% (0.0) | 71.2% (21.0) |
+| bus (264) | 28.0% (83.3) | 57.2% (0.0) | 14.0% (16.7) |
+
+**Reading.**
+
+* On a fair footing the new detector is as good as the old one or slightly
+  better (UAVDT overall, the unseen UAVDT videos two of three, the one clean
+  VisDrone video). The old detector's large lead on VisDrone validation is
+  from having trained on those videos.
+* UAVDT is in good shape: MOTA 76, IDF1 86 on videos nobody trained on.
+* VisDrone is where the work is. At conf 0.55, 42% of car boxes are missed
+  even with class ignored, and class mistakes cost another 12.9 MOTA. The
+  per-class MOTA of 32.7 is before any tuning; published trackers report 36
+  to 46 on test-dev (five classes).
+* The official VisDrone validation set is seven videos, so one video with
+  trucks or buses decides those classes. Read per-class validation numbers
+  with that in mind.
+
+**Larger input, same weights, no retraining** (class-agnostic, detector only):
+
+| Input | VisDrone mAP50 / recall | UAVDT mAP50 / recall | inference per image |
+|---:|---|---|---:|
+| 640 | 0.664 / 0.595 | 0.898 / 0.857 | 13 ms |
+| 960 | 0.713 / 0.654 | 0.910 / 0.890 | 26 ms |
+| 1280 | 0.710 / 0.670 | 0.909 / 0.903 | 38 ms |
+
+960 helps on both; 1280 adds nothing over 960. Whether it helps tracking
+enough to pay for the speed is what the sweep measures.
+
+**FELNet timing** on the official root: 80 ms per step (median of 30), so the
+50-epoch recipe (25,000 steps) is about an hour. It loads 75 of the 81
+training sequences; the rest have no vehicle boxes.
+
+**New tools.** `scripts/val_detector_by_dataset.py`;
+`scripts/sweep_official_val.py` (runs the tracker over a grid of confidence /
+BYTE band / input size / interval on the official validation split, scores
+each with the official protocols, writes one table; the split is fixed to
+`val`). Checked on the results above. Tests: 327 pass.
+
+**Next (night 2), in this order:** FELNet `official_full_run`; the sweep
+(conf 0.25 to 0.55, input 640 and 960) with the new FELNet; detector trained
+at 960 (`official_m_lowlr_960`, batch 4 for memory, patience 5). All three
+commands were smoke-tested.
+
+### Steps 1.6 and 1.7: class of a track, and the VisDrone official scoring (2026-11-12)
+
+Built while the detector run waits for its night. Neither needs retraining.
+
+**1.6 Class of a track.** `YoloDetector(with_class=True)` returns
+`(box, confidence, class_id)`; `Detection.class_id` carries it into the
+tracker; every matched detection (BYTE's weak ones included) votes for its
+class on the track with its confidence (`Track.vote_class`); the leading
+class goes into `ConfirmedOutput.class_id` and, with `run_jmdst.py
+--write-class`, into the eighth field of the result row (our class numbering:
+0 car, 1 van, 2 truck, 3 bus). The vote uses only detections seen so far, so
+it is an online rule; a track's reported class can change as votes arrive.
+Association does not read the class.
+
+*Nothing else changes.* Every default is as before (two-field detections, -1
+in the eighth field). Re-running the shipping configuration on the old
+validation split with `--write-class` (`outputs/official/class_check/`) gives
+files **identical to `outputs/ship_predict_val/` in the first seven fields,
+all 13 sequences, 96,959 rows**. Every row has a class; 28 tracks changed
+class at some point.
+
+Not covered: the edge/ground wire format, the detection cache and the demos
+still pass two-field detections, so deployment results carry no class.
+
+**1.7 VisDrone official scoring.** `jmdst/eval/visdrone_official.py`, used
+through `evaluate.py --dataset visdrone --protocol visdrone-official
+[--classes ...]`. It reads the original annotation file of each sequence (the
+path the converter stored), not the converted ground truth, because the rules
+need the ignore regions, every class and the unclipped boxes. Ported from the
+toolkit source: `dropObjects.m` (rows of class 0 and 11 are ignore regions;
+boxes with at least half their rounded area inside the rasterised union are
+dropped, ground truth and results alike), clipping to the last ground-truth
+frame, one evaluation per class and sequence at IoU 0.5 for classes that have
+ground truth there, pooled counts. HOTA is not in the toolkit; it is computed
+on the same (sequence, class) units and pooled the same way.
+
+**Not validated against the MATLAB toolkit** (no shipped results, no MATLAB).
+What stands behind it: the CLEAR MOT and IDF1 code underneath reproduces the
+UAVDT paper's table; 25 unit tests on hand-made cases, one per rule; and the
+validation ground truth scored against itself gives MOTA and IDF1 of exactly
+1 in every class.
+
+**First measurement** (current detector `retrain_aug_m_lowlr`, shipping
+configuration, old VisDrone validation split of 10 sequences; a guide to the
+size of the effect, not a result to report):
+
+| Scoring | MOTA | IDF1 | HOTA | IDs | FP | FN |
+|---|---:|---:|---:|---:|---:|---:|
+| Ours so far (class ignored, no ignore regions; TrackEval matching) | 65.8 | 76.9 | 60.9 | 173 | 8,124 | 15,674 |
+| Official rules with every vehicle relabelled "car" | 67.3 | 77.6 | 61.5 | 173 | 7,077 | 15,597 |
+| **Official rules, per class** | **59.2** | **73.7** | **58.7** | 164 | 9,848 | 18,528 |
+
+| Class | MOTA | IDF1 | HOTA | GT boxes |
+|---|---:|---:|---:|---:|
+| car | 64.8 | 78.5 | 61.8 | 56,279 |
+| van | 24.6 | 43.4 | 37.8 | 5,305 |
+| truck | 40.8 | 48.4 | 42.9 | 7,344 |
+| bus | 57.4 | 70.4 | 55.0 | 952 |
+
+How ground-truth boxes are reported (matched at IoU 0.5 regardless of class):
+
+| Ground truth | as car | as van | as truck | as bus | missed |
+|---|---:|---:|---:|---:|---:|
+| car | 80.5% | 0.1% | 0.5% | 0.0% | 18.9% |
+| van | 39.8% | 30.6% | 1.4% | 0.0% | 28.1% |
+| truck | 5.4% | 0.1% | 51.0% | 0.0% | 43.5% |
+| bus | 6.1% | 2.2% | 0.3% | 65.4% | 25.9% |
+
+Reading: the official ignore regions help slightly (+1.5 MOTA); class
+mistakes cost 8.1 MOTA, 3.9 IDF1 and 2.8 HOTA. The loss is concentrated in
+vans, which are more often called cars than vans. Trucks are mostly a
+detection problem (43.5% missed), not a class problem. Whether UAVDT's
+labelling (no van class) causes the van confusion is not shown by this; it
+needs a detector trained without UAVDT to compare with.
+
+**Tests: 323 pass** (283 + 25 in `test_visdrone_official.py`, 15 in
+`test_track_class.py`).
+
+## Workplan Stage 0: official splits and a checked evaluator (2026-11-12)
+
+**Context.** The mentor asked us to keep developing the system while the
+paper is written. `docs/WORKPLAN.md` stages that work; the user approved
+starting Stage 0 (no training). The frozen system of 2026-11-11 (commit
+`c9a4827`) is the fallback and is not affected: no model, tracker or pipeline
+file changed, `data/unified/` was not touched, and every default of
+`scripts/evaluate.py` is as before. No official test sequence was run through
+our system.
+
+### 0.1 Official split lists
+
+`scripts/make_official_splits.py` writes `configs/splits/official/`.
+
+| | train | val | test |
+|---|---:|---:|---:|
+| VisDrone2019-MOT | 56 (official train) | 7 (official val) | 17 (official test-dev) |
+| UAVDT-MOT | 25 | 5 | 20 (official test) |
+
+UAVDT has no official validation set. Its 20 test sequences are the list in
+the toolkit's `CalculateTrakingAcc.m`; the other 30 are training sequences, of
+which a seeded sample of five (seed 42: M0501 M0702 M1002 M1006 M1202) is held
+out for tuning. The earlier split files place official test sequences in
+train (7 VisDrone, 5 UAVDT), val (3, 2) and test (4, 3), as already recorded.
+
+### 0.2 Second data root, `data/unified_official/`
+
+130 sequences, 74,417 frames, 1,522,689 boxes; `verify_converted_dataset.py`
+passes (run with `--skip-ssi`, so crop generation was not re-checked here).
+Three differences from `data/unified/`, each an explicit converter option
+with the old behaviour as default:
+
+* **UAVDT ground truth: `--gt-source mot --all-vehicle-classes`.** The
+  official tracking evaluation reads `<seq>_gt.txt`, not the
+  `<seq>_gt_whole.txt` our converter has always read. Over the 50 sequences
+  `_gt.txt` is a strict subset of `_gt_whole.txt`: it keeps cars, trucks and
+  buses (722,621 / 24,303 / 16,893 boxes) and leaves out 34,978 boxes, all of
+  them partly out of view. Our first root is car only. The new option keeps
+  the `_gt.txt` rows and takes class and occlusion from `_gt_whole.txt`.
+  Check: the converted official test set has **340,906 boxes, the total the
+  toolkit's own scores imply** (from MOTA, FP, FN and IDs of a shipped
+  `eval.txt`).
+* **VisDrone: `--keep-ignore-regions`.** Ignore rectangles (classes 0 and 11)
+  are now written to `ignore_regions.jsonl`; the first root dropped them.
+* The split assignment.
+
+### 0.4 Our evaluator against the UAVDT paper's baseline table
+
+`scripts/score_uavdt_toolkit.py` scores the toolkit's shipped result files
+(8 trackers x 4 detectors, 20 test sequences) with our CLEAR MOT and IDF1
+code under the toolkit's rules (`evaluate.py --protocol uavdt-official`:
+clip to the ground-truth frame range, drop result boxes strictly inside an
+ignore region), and compares with Du et al., ECCV 2018. Full table:
+`outputs/official/uavdt_toolkit_baselines.md`.
+
+| | result |
+|---|---|
+| Rows compared | 30 of 32 |
+| Largest MOTA difference | 0.05 |
+| Largest IDF1 difference (GOG aside) | 0.05 |
+| FP and FN | identical in 18 rows, at most 10 boxes apart in the rest (of about 200,000) |
+| ID switches | never identical, at most 16 apart (ties are broken differently) |
+
+Example: DeepSORT on Faster R-CNN, ours / published: MOTA 40.7 / 40.7, IDF1
+58.2 / 58.2, FP 44,868 / 44,868, FN 155,290 / 155,290, IDs 2,060 / 2,061.
+
+Not reproduced, and why it is not our evaluator: (a) R-FCN + GOG and R-FCN +
+SMOT differ by thousands of boxes while the other 30 rows agree, so the
+shipped files for those two are evidently not the ones behind the published
+row; (b) the paper's IDF1 for GOG is 0.3 to 0.4 on every detector, against
+18 to 51 from us with matching MOTA, FP and FN, which points to an identity
+bookkeeping problem in how those rows were scored; (c) MOTP for SSD + CEM is
+71.9 against a published 70.4, with MOTA, FP and FN matching.
+
+**The ignore rule hardly matters on this data.** The official rule removes a
+result box only if it lies strictly inside an ignore rectangle: 12 of 230,496
+boxes for DeepSORT on Faster R-CNN. Our own rule (more than half inside and
+matching no object) removes 16, and MOTA is 40.7 with either. So the
+difference between the two rules is not a reason to expect different UAVDT
+numbers; the ground-truth file and the classes (0.2) are.
+
+### 0.3 Our evaluator against TrackEval
+
+`scripts/crosscheck_trackeval.py` calls TrackEval's metric classes
+(github.com/JonathonLuiten/TrackEval, commit `12c8791`, cloned into the
+gitignored `third_party/`) on the same boxes after the same filtering.
+
+| Results | Metric | ours (as reported so far) | TrackEval | ours, `--hota-matching trackeval` |
+|---|---|---:|---:|---:|
+| shipping config, UAVDT val | HOTA | 50.123 | 50.137 | 50.137 |
+| | AssA | 61.563 | 61.599 | 61.599 |
+| shipping config, VisDrone val | HOTA | 60.804 | 60.918 | 60.918 |
+| | AssA | 66.933 | 67.252 | 67.252 |
+| toolkit DeepSORT / Faster R-CNN, UAVDT official test | HOTA | | 42.313 | 42.313 |
+
+MOTA, IDF1, FP and FN agree with TrackEval exactly in all three; ID switches
+differ by 0, 1 and 7.
+
+**Our HOTA has been slightly low, by 0.01 to 0.11.** The cause is the
+per-frame matching: we matched boxes by IoU alone, while the reference
+implementation weights each candidate pair by how consistently the two
+identities overlap over the whole sequence. `jmdst/eval/hota.py` now has both
+(`matching="iou"`, the default and unchanged, and `matching="trackeval"`,
+which agrees to three decimals). Nothing published so far needs correcting:
+every reported HOTA is a little conservative and all were measured the same
+way, so the comparisons between our own configurations stand. **New results
+on the official root should use `--hota-matching trackeval`.**
+
+### 0.5 The official VisDrone tracking protocol
+
+Read from the toolkit source (github.com/VisDrone/VisDrone2018-MOT-toolkit:
+`evalMOT.m`, `evaluateTrackB.m`, `eval/dropObjects.m`, `eval/classEval.m`).
+
+* Five classes are scored: pedestrian, car, van, truck, bus. "People",
+  bicycles, motors and the rest are neither scored nor ignored.
+* **Scoring is per class.** In each sequence the ground truth and the results
+  are split by class, and CLEAR MOT and IDF1 are computed for each class that
+  has ground truth there, at IoU 0.5. A van reported as a car is a false
+  positive for "car" and a miss for "van". Results of a class with no ground
+  truth in a sequence are not counted at all.
+* **The overall score pools the counts** of every (sequence, class) pair:
+  MOTA from summed FP, FN and IDs, IDF1 from summed identity matches. It is
+  not an average of per-class scores.
+* Ignore regions are the boxes of class 0 and class 11. A ground-truth or
+  result box with at least half its area inside them is dropped. Results are
+  clipped to the last ground-truth frame.
+* Result files must carry a class per box (column 8).
+
+### What this changes for Stage 1
+
+1. **The VisDrone comparison needs class-aware scoring already in Stage 1**,
+   not only when pedestrians are added: our evaluator is class-agnostic and
+   our result files carry no class. Vehicles-only results can be scored with
+   the official rules on four classes, which is honest but not the published
+   five-class number.
+2. **UAVDT needs trucks and buses.** The official ground truth has 41,196
+   truck and bus boxes (5.4%). A detector trained car-only on UAVDT, as ours
+   is, would miss them all.
+3. **Which UAVDT boxes to train on is a choice.** Training on the full
+   detection annotation teaches the detector the 34,978 partly out-of-view
+   boxes that the tracking ground truth leaves out, so finding them counts as
+   false positives. The official root uses the tracking ground truth for all
+   three splits for that reason; reverting train to the full annotation is
+   one conversion command.
+
+### Code changed
+
+* `jmdst/data/converters/`: `gt_source` (UAVDT), `keep_ignore_regions`
+  (VisDrone), `write_ignore_regions` moved to `common.py`.
+* `jmdst/eval/io.py`: `clip_predictions_to_gt_frames`,
+  `filter_predictions_contained_in_ignore`, `apply_uavdt_official_protocol`.
+* `jmdst/eval/hota.py`: `matching="trackeval"`.
+* `scripts/evaluate.py`: `--protocol`, `--hota-matching`.
+  `scripts/prepare_dataset.py`: `--gt-source`, `--keep-ignore-regions`.
+* New: `scripts/make_official_splits.py`, `scripts/score_uavdt_toolkit.py`,
+  `scripts/crosscheck_trackeval.py`, `configs/splits/official/`.
+
+**Tests: 283 pass** (251 + 13 in `test_official_splits.py`, 8 in
+`test_official_eval_scripts.py`, 11 more in `test_eval.py`). Unchanged
+behaviour checked on real data: the default evaluator still gives HOTA 50.123
+on the shipping UAVDT validation results, the value in their `eval.json`.
+
+**Not done:** the official VisDrone scoring is described above but not
+implemented, and there is no reference result to check an implementation
+against (the VisDrone toolkit ships none and MATLAB is not installed).
+
 ## System frozen; demonstration improved (2026-11-11)
 
 **Decision (user, 2026-11-11):** the system is frozen at the 2026-11-09

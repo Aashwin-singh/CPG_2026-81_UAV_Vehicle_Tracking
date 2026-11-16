@@ -50,6 +50,22 @@ def build_parser() -> argparse.ArgumentParser:
             "into a different train/val/test assignment than the official one."
         ),
     )
+    visdrone.add_argument(
+        "--keep-ignore-regions",
+        action="store_true",
+        help=(
+            "Also write the ignore rectangles (classes 0 and 11) to ignore_regions.jsonl. "
+            "Used for the official-split data root."
+        ),
+    )
+    visdrone.add_argument(
+        "--with-pedestrians",
+        action="store_true",
+        help=(
+            "Also keep the pedestrian class, as a fifth class (id 4): the class list of the official "
+            "VisDrone-MOT protocol. Use a separate output root (data/unified5)."
+        ),
+    )
 
     uavdt = subparsers.add_parser("uavdt", help="Convert UAVDT.")
     _add_common_args(uavdt)
@@ -57,6 +73,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-vehicle-classes",
         action="store_true",
         help="Keep UAVDT truck/bus labels when present. Default follows the paper: car only.",
+    )
+    uavdt.add_argument(
+        "--gt-source",
+        choices=("whole", "mot"),
+        default="whole",
+        help=(
+            "whole: every box of <seq>_gt_whole.txt (default, as before). "
+            "mot: only the boxes the official tracking evaluation scores (<seq>_gt.txt); "
+            "use together with --all-vehicle-classes."
+        ),
     )
     return parser
 
@@ -90,6 +116,8 @@ def main() -> None:
             collapse_to_vehicle=args.collapse_to_vehicle,
             copy_images=args.copy_images,
             source_split=args.source_split,
+            keep_ignore_regions=args.keep_ignore_regions,
+            with_pedestrians=args.with_pedestrians,
         )
     elif args.dataset == "uavdt":
         sequence_dirs = convert_uavdt(
@@ -100,6 +128,7 @@ def main() -> None:
             collapse_to_vehicle=args.collapse_to_vehicle,
             car_only=not args.all_vehicle_classes,
             copy_images=args.copy_images,
+            gt_source=args.gt_source,
         )
     else:
         raise ValueError(args.dataset)

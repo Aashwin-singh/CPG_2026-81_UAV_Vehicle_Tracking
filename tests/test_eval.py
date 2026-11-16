@@ -7,9 +7,12 @@ from pathlib import Path
 import numpy as np
 
 from jmdst.eval import (
+    apply_uavdt_official_protocol,
+    clip_predictions_to_gt_frames,
     compute_hota,
     evaluate_clearmot,
     filter_predictions_by_ignore,
+    filter_predictions_contained_in_ignore,
     load_mot_predictions,
 )
 
@@ -193,6 +196,117 @@ class IgnoreRegionTests(unittest.TestCase):
         self.assertEqual(raw.false_positives, 5)  # the ghost box each frame
         self.assertEqual(cleaned.false_positives, 0)
         self.assertGreater(cleaned.mota, raw.mota)
+
+
+class HotaTrackEvalMatchingTests(unittest.TestCase):
+    """The reference implementation's per-frame matching (matching="trackeval")."""
+
+    def test_perfect_tracking_scores_one_in_both_modes(self) -> None:
+        gt = {"seq": {f: [(1, _box(10 + f, 10)), (2, _box(200, 50 + f))] for f in range(1, 8)}}
+        pred = {"seq": {f: [(7, _box(10 + f, 10)), (8, _box(200, 50 + f))] for f in range(1, 8)}}
+        for mode in ("iou", "trackeval"):
+            result = compute_hota(gt, pred, matching=mode)
+            self.assertAlmostEqual(result.hota, 1.0)
+            self.assertAlmostEqual(result.deta, 1.0)
+            self.assertAlmostEqual(result.assa, 1.0)
+
+    def test_modes_agree_when_the_matching_is_unambiguous(self) -> None:
+        # One object, an identity switch half way, a missed frame, a false positive.
+        gt = {"seq": {f: [(1, _box(10 + 2 * f, 10))] for f in range(1, 11)}}
+        pred = {"seq": {}}
+        for f in range(1, 11):
+            if f == 4:
+                continue
+            pred["seq"][f] = [(1 if f <= 5 else 2, _box(11 + 2 * f, 10))]
+        pred["seq"][2].append((50, _box(400, 300)))
+        by_iou = compute_hota(gt, pred, matching="iou")
+        by_reference = compute_hota(gt, pred, matching="trackeval")
+        self.assertAlmostEqual(by_iou.hota, by_reference.hota)
+        self.assertAlmostEqual(by_iou.deta, by_reference.deta)
+        self.assertAlmostEqual(by_iou.assa, by_reference.assa)
+
+    def test_reference_matching_prefers_the_consistent_identity(self) -> None:
+        # Prediction 1 follows the object for four frames. In frame 5 it is 5 px
+        # off (IoU 0.60) and a new prediction 2 is 3.5 px off (IoU 0.70).
+        # Matching by IoU alone hands frame 5 to the newcomer; the reference
+        # matching keeps the identity that has followed the object all along.
+        gt = {"seq": {f: [(1, _box(100, 100))] for f in range(1, 6)}}
+        pred = {"seq": {f: [(1, _box(100, 100))] for f in range(1, 5)}}
+        pred["seq"][5] = [(1, _box(105, 100)), (2, _box(96.5, 100))]
+        by_iou = compute_hota(gt, pred, matching="iou")
+        by_reference = compute_hota(gt, pred, matching="trackeval")
+        self.assertGreater(by_reference.assa, by_iou.assa)
+        # At alpha = 0.5 both predictions clear the threshold, so the reference
+        # matching scores a clean five-frame track.
+        alpha = min(by_reference.per_alpha_hota, key=lambda a: abs(a - 0.5))
+        self.assertGreater(by_reference.per_alpha_hota[alpha], by_iou.per_alpha_hota[alpha])
+
+    def test_empty_frames_count_as_misses_and_false_positives(self) -> None:
+        gt = {"seq": {1: [(1, _box(10, 10))], 2: [(1, _box(10, 10))], 3: []}}
+        pred = {"seq": {1: [(1, _box(10, 10))], 2: [], 3: [(9, _box(300, 300))]}}
+        result = compute_hota(gt, pred, matching="trackeval")
+        # 1 TP, 1 FN, 1 FP at every alpha.
+        self.assertAlmostEqual(result.deta, 1.0 / 3.0)
+
+    def test_unknown_mode_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            compute_hota({"seq": {}}, {"seq": {}}, matching="other")
+
+
+class UavdtOfficialProtocolTests(unittest.TestCase):
+    """The UAVDT toolkit's preparation of result boxes (evaluateTracking.m)."""
+
+    def test_box_strictly_inside_an_ignore_region_is_dropped(self) -> None:
+        pred = {"seq": {1: [(9, _box(10, 10))]}}
+        ignore = {"seq": {1: [np.array([0.0, 0.0, 100.0, 100.0])]}}
+        filtered, removed = filter_predictions_contained_in_ignore(pred, ignore)
+        self.assertEqual(removed, 1)
+        self.assertEqual(filtered["seq"][1], [])
+
+    def test_box_touching_or_crossing_the_region_edge_is_kept(self) -> None:
+        touching = _box(0, 10)   # left edges coincide: not strictly inside
+        crossing = _box(90, 10)  # right edge at 110, outside the region
+        pred = {"seq": {1: [(1, touching), (2, crossing)]}}
+        ignore = {"seq": {1: [np.array([0.0, 0.0, 100.0, 100.0])]}}
+        filtered, removed = filter_predictions_contained_in_ignore(pred, ignore)
+        self.assertEqual(removed, 0)
+        self.assertEqual(len(filtered["seq"][1]), 2)
+
+    def test_regions_apply_only_to_their_own_frame(self) -> None:
+        pred = {"seq": {1: [(9, _box(10, 10))], 2: [(9, _box(10, 10))]}}
+        ignore = {"seq": {2: [np.array([0.0, 0.0, 100.0, 100.0])]}}
+        filtered, removed = filter_predictions_contained_in_ignore(pred, ignore)
+        self.assertEqual(removed, 1)
+        self.assertEqual(len(filtered["seq"][1]), 1)
+
+    def test_predictions_outside_the_ground_truth_frames_are_clipped(self) -> None:
+        gt = {"seq": {1: [(1, _box(10, 10))], 2: [(1, _box(10, 10))], 3: []}}
+        pred = {"seq": {f: [(1, _box(10, 10))] for f in (0, 1, 2, 3, 4)}}
+        clipped, removed = clip_predictions_to_gt_frames(pred, gt)
+        self.assertEqual(sorted(clipped["seq"]), [1, 2])  # frame 3 has no GT box
+        self.assertEqual(removed, 3)
+
+    def test_sequence_without_ground_truth_is_not_clipped(self) -> None:
+        pred = {"seq": {5: [(1, _box(10, 10))]}}
+        clipped, removed = clip_predictions_to_gt_frames(pred, {"seq": {}})
+        self.assertEqual(removed, 0)
+        self.assertEqual(sorted(clipped["seq"]), [5])
+
+    def test_protocol_reports_both_kinds_of_dropped_boxes(self) -> None:
+        gt = {"seq": {1: [(1, _box(500, 400))], 2: [(1, _box(500, 400))]}}
+        pred = {
+            "seq": {
+                1: [(1, _box(500, 400)), (9, _box(10, 10))],
+                2: [(1, _box(500, 400))],
+                3: [(1, _box(500, 400))],
+            }
+        }
+        ignore = {"seq": {1: [np.array([0.0, 0.0, 100.0, 100.0])]}}
+        prepared, dropped = apply_uavdt_official_protocol(pred, gt, ignore)
+        self.assertEqual(dropped, {"outside_gt_frames": 1, "inside_ignore_regions": 1})
+        result = evaluate_clearmot(gt, prepared)["OVERALL"]
+        self.assertEqual(result.false_positives, 0)
+        self.assertEqual(result.false_negatives, 0)
 
 
 class LoadPredictionsTests(unittest.TestCase):

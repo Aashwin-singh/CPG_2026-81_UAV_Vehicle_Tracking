@@ -30,22 +30,32 @@ class YoloDetector:
     default, Sec. 3.3) and returns [(bbox_xywh, confidence), ...].
     """
 
-    def __init__(self, model, conf: float = 0.55, iou: float = 0.2, imgsz: int = 640, device=None) -> None:
+    def __init__(
+        self, model, conf: float = 0.55, iou: float = 0.2, imgsz: int = 640, device=None, with_class: bool = False
+    ) -> None:
         self.model = model
         self.conf = conf
         self.iou = iou
         self.imgsz = imgsz
         self.device = device
+        # with_class=True returns (bbox_xywh, confidence, class_id) so tracks
+        # can vote on their class. Off by default: the edge/ground wire format,
+        # the detection cache and the demos all work with two-field results.
+        self.with_class = with_class
 
-    def __call__(self, image) -> list[tuple[np.ndarray, float]]:
+    def __call__(self, image) -> list[tuple]:
         results = self.model.predict(
             image, conf=self.conf, iou=self.iou, imgsz=self.imgsz, device=self.device, verbose=False
         )
         result = results[0]
-        detections: list[tuple[np.ndarray, float]] = []
+        detections: list[tuple] = []
         for box in result.boxes:
             x1, y1, x2, y2 = box.xyxy[0].cpu().numpy().astype(np.float64)
-            detections.append((np.array([x1, y1, x2 - x1, y2 - y1], dtype=np.float64), float(box.conf[0])))
+            bbox = np.array([x1, y1, x2 - x1, y2 - y1], dtype=np.float64)
+            if self.with_class:
+                detections.append((bbox, float(box.conf[0]), int(box.cls[0])))
+            else:
+                detections.append((bbox, float(box.conf[0])))
         return detections
 
 

@@ -17,6 +17,14 @@ VISDRONE_CLASS_MAP = {
     9: "bus",
 }
 
+# The five classes of the official VisDrone-MOT protocol. The four vehicle
+# classes keep their ids, so a five-class detector and the four-class code
+# agree on every vehicle; "pedestrian" is appended as id 4. VisDrone's separate
+# "people" class (2: people who are not walking) is not part of the protocol
+# and stays unlabelled.
+PEDESTRIAN_CLASS_NAMES = CLASS_NAMES + ("pedestrian",)
+VISDRONE_PEDESTRIAN_CLASS_MAP = {**VISDRONE_CLASS_MAP, 1: "pedestrian"}
+
 VISDRONE_SOURCE_NAMES = {
     0: "ignored_regions",
     1: "pedestrian",
@@ -157,14 +165,16 @@ class SequenceInfo:
         )
 
 
-def map_class_name(name: str, collapse_to_vehicle: bool = False) -> tuple[int, str]:
+def map_class_name(
+    name: str, collapse_to_vehicle: bool = False, class_names: tuple[str, ...] = CLASS_NAMES
+) -> tuple[int, str]:
     """Return unified class id/name, optionally collapsing all vehicles to car."""
 
     if collapse_to_vehicle:
         return CLASS_TO_ID["car"], "car"
-    if name not in CLASS_TO_ID:
+    if name not in class_names:
         raise ValueError(f"Unsupported unified class name: {name}")
-    return CLASS_TO_ID[name], name
+    return class_names.index(name), name
 
 
 def normalize_path(path: str | Path) -> str:

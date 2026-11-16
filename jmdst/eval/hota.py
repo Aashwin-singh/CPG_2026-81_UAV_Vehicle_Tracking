@@ -18,6 +18,17 @@ computed from the global co-occurrence of each (gt_id, pred_id) matched pair:
 IDs are made globally unique across sequences (prefixed by sequence name) so
 identities never collide, then all frames are evaluated as one pool -- the
 standard "combined" aggregation.
+
+Two ways of matching boxes within a frame are available (``matching``):
+
+* ``"iou"`` (default): the assignment that maximizes total IoU. Every HOTA
+  number reported up to November 2026 uses it.
+* ``"trackeval"``: the assignment of the reference implementation (TrackEval,
+  Luiten et al. 2021, Sec. 5). Each candidate pair's IoU is first weighted by
+  how consistently that ground-truth identity and that predicted identity
+  overlap over the whole sequence, so that, where two assignments are almost
+  equally good by IoU, the one that keeps identities together is chosen. It
+  reproduces TrackEval's HOTA, DetA and AssA (``scripts/crosscheck_trackeval.py``).
 """
 
 from __future__ import annotations
@@ -33,6 +44,7 @@ from jmdst.tracking.matching import iou_xywh
 from .io import FrameDict
 
 DEFAULT_ALPHAS = np.arange(0.05, 1.0, 0.05)  # 0.05, 0.10, ..., 0.95 (19 thresholds)
+HOTA_MATCHING_MODES = ("iou", "trackeval")
 
 
 @dataclass
@@ -91,15 +103,126 @@ def _match_frame(gt_boxes: np.ndarray, pred_boxes: np.ndarray, alpha: float) -> 
     return [(int(r), int(c)) for r, c in zip(rows, cols) if iou[r, c] >= alpha]
 
 
+def _iou_matrix(gt_boxes: np.ndarray, pred_boxes: np.ndarray) -> np.ndarray:
+    iou = np.zeros((len(gt_boxes), len(pred_boxes)), dtype=np.float64)
+    for g in range(len(gt_boxes)):
+        iou[g] = iou_xywh(gt_boxes[g], pred_boxes)
+    return iou
+
+
+def _compute_hota_trackeval_matching(
+    gt_global: dict[int, list[tuple[str, np.ndarray]]],
+    pred_global: dict[int, list[tuple[str, np.ndarray]]],
+    all_frames: list[int],
+    alphas: np.ndarray,
+) -> HotaResult:
+    """HOTA with the reference implementation's matching (see module docstring).
+
+    Pass 1 accumulates, for every (ground-truth id, predicted id) pair, how
+    much the two overlap over the whole sequence, and turns it into a Jaccard
+    "global alignment score". Pass 2 matches each frame by maximizing
+    alignment score times IoU, once, and then keeps the matched pairs whose
+    IoU reaches each threshold alpha.
+    """
+
+    eps = np.finfo("float").eps
+    gt_count: dict[str, int] = defaultdict(int)
+    pred_count: dict[str, int] = defaultdict(int)
+    potential: dict[tuple[str, str], float] = defaultdict(float)
+    frames: list[tuple[list[str], list[str], np.ndarray | None]] = []
+
+    for frame_id in all_frames:
+        gt_objs = gt_global.get(frame_id, [])
+        pred_objs = pred_global.get(frame_id, [])
+        gt_ids = [i for i, _ in gt_objs]
+        pred_ids = [i for i, _ in pred_objs]
+        for gid in gt_ids:
+            gt_count[gid] += 1
+        for pid in pred_ids:
+            pred_count[pid] += 1
+        if not gt_ids or not pred_ids:
+            frames.append((gt_ids, pred_ids, None))
+            continue
+
+        gt_boxes = np.array([b for _, b in gt_objs], dtype=np.float64).reshape(-1, 4)
+        pred_boxes = np.array([b for _, b in pred_objs], dtype=np.float64).reshape(-1, 4)
+        similarity = _iou_matrix(gt_boxes, pred_boxes)
+        denominator = similarity.sum(0)[np.newaxis, :] + similarity.sum(1)[:, np.newaxis] - similarity
+        for g, p in zip(*np.nonzero(similarity)):
+            if denominator[g, p] > eps:
+                potential[(gt_ids[g], pred_ids[p])] += similarity[g, p] / denominator[g, p]
+        frames.append((gt_ids, pred_ids, similarity))
+
+    n = len(alphas)
+    tp = np.zeros(n, dtype=np.int64)
+    fn = np.zeros(n, dtype=np.int64)
+    fp = np.zeros(n, dtype=np.int64)
+    pair_counts: list[dict[tuple[str, str], int]] = [defaultdict(int) for _ in range(n)]
+
+    for gt_ids, pred_ids, similarity in frames:
+        if similarity is None:
+            fn += len(gt_ids)
+            fp += len(pred_ids)
+            continue
+        score = np.zeros_like(similarity)
+        for g, p in zip(*np.nonzero(similarity)):
+            gid, pid = gt_ids[g], pred_ids[p]
+            shared = potential[(gid, pid)]
+            score[g, p] = shared / (gt_count[gid] + pred_count[pid] - shared) * similarity[g, p]
+        rows, cols = linear_sum_assignment(-score)
+        matched_similarity = similarity[rows, cols]
+        for a, alpha in enumerate(alphas):
+            keep = matched_similarity >= alpha - eps
+            matches = int(np.count_nonzero(keep))
+            tp[a] += matches
+            fn[a] += len(gt_ids) - matches
+            fp[a] += len(pred_ids) - matches
+            for r, c in zip(rows[keep], cols[keep]):
+                pair_counts[a][(gt_ids[r], pred_ids[c])] += 1
+
+    per_alpha_hota: dict[float, float] = {}
+    deta_sum = assa_sum = hota_sum = 0.0
+    for a, alpha in enumerate(alphas):
+        total = int(tp[a] + fn[a] + fp[a])
+        deta = float(tp[a]) / total if total > 0 else 0.0
+        ass_sum = 0.0
+        for (gid, pid), tpa in pair_counts[a].items():
+            ass_sum += tpa * tpa / (gt_count[gid] + pred_count[pid] - tpa)
+        assa = ass_sum / float(tp[a]) if tp[a] > 0 else 0.0
+        hota_alpha = float(np.sqrt(deta * assa))
+        per_alpha_hota[float(alpha)] = hota_alpha
+        deta_sum += deta
+        assa_sum += assa
+        hota_sum += hota_alpha
+
+    return HotaResult(
+        hota=hota_sum / n,
+        deta=deta_sum / n,
+        assa=assa_sum / n,
+        per_alpha_hota=per_alpha_hota,
+    )
+
+
 def compute_hota(
     ground_truth: dict[str, FrameDict],
     predictions: dict[str, FrameDict],
     alphas: np.ndarray = DEFAULT_ALPHAS,
+    matching: str = "iou",
 ) -> HotaResult:
-    """Compute integrated HOTA/DetA/AssA over the given sequences."""
+    """Compute integrated HOTA/DetA/AssA over the given sequences.
+
+    ``matching`` is ``"iou"`` (default, unchanged) or ``"trackeval"``; see the
+    module docstring.
+    """
+
+    if matching not in HOTA_MATCHING_MODES:
+        raise ValueError(f"matching must be one of {HOTA_MATCHING_MODES}, got {matching!r}.")
 
     gt_global, pred_global = _global_frames_pair(ground_truth, predictions)
     all_frames = sorted(set(gt_global) | set(pred_global))
+
+    if matching == "trackeval":
+        return _compute_hota_trackeval_matching(gt_global, pred_global, all_frames, alphas)
 
     per_alpha_hota: dict[float, float] = {}
     deta_sum = assa_sum = hota_sum = 0.0

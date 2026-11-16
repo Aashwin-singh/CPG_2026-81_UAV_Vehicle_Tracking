@@ -147,11 +147,19 @@ def tracker_from_args(args: argparse.Namespace, detector: Detector, localizer: L
     )
 
 
-def mot_lines(frame_id: int, outputs: Sequence[ConfirmedOutput]) -> list[str]:
-    """MOT-Challenge rows: frame,id,bb_left,bb_top,bb_width,bb_height,conf,-1,-1,-1."""
+def mot_lines(frame_id: int, outputs: Sequence[ConfirmedOutput], write_class: bool = False) -> list[str]:
+    """MOT-Challenge rows: frame,id,bb_left,bb_top,bb_width,bb_height,conf,-1,-1,-1.
+
+    With ``write_class`` the eighth field is the track's class id in our own
+    numbering (``jmdst.data.schema.CLASS_NAMES``), or -1 if it has none. The
+    first seven fields are the same either way.
+    """
 
     lines = []
     for out in outputs:
         x, y, w, h = out.bbox_xywh
-        lines.append(f"{frame_id},{out.track_id},{x:.2f},{y:.2f},{w:.2f},{h:.2f},{out.confidence:.4f},-1,-1,-1")
+        class_field = out.class_id if write_class and out.class_id is not None else -1
+        lines.append(
+            f"{frame_id},{out.track_id},{x:.2f},{y:.2f},{w:.2f},{h:.2f},{out.confidence:.4f},{class_field},-1,-1"
+        )
     return lines

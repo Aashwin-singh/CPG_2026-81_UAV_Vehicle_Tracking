@@ -129,6 +129,7 @@ def export_yolo_dataset(
 ) -> YoloExportStats:
     stats = YoloExportStats()
     present_splits: list[str] = []
+    class_lists: list[list[str]] = []
     for split in splits:
         split_had_data = False
         for dataset in datasets:
@@ -137,8 +138,27 @@ def export_yolo_dataset(
                 continue
             split_had_data = True
             export_yolo_split(unified_root, output_root, dataset, split, stats)
+            class_lists.append(read_sequence(sequence_dirs[0])[0].class_names)
         if split_had_data:
             present_splits.append(split)
 
-    write_dataset_yaml(output_root, present_splits)
+    write_dataset_yaml(output_root, present_splits, class_names=merged_class_names(class_lists))
     return stats
+
+
+def merged_class_names(class_lists: list[list[str]]) -> tuple[str, ...]:
+    """The class list of an export that mixes datasets.
+
+    A data root with pedestrians stores five class names for VisDrone and four
+    for UAVDT (which has none). The lists must agree on the ids they share, so
+    the longest one names every class. With no sequences the default is used.
+    """
+
+    longest: tuple[str, ...] = tuple(CLASS_NAMES)
+    for names in class_lists:
+        if len(names) > len(longest):
+            longest = tuple(names)
+    for names in class_lists:
+        if tuple(names) != longest[: len(names)]:
+            raise ValueError(f"Class lists disagree: {tuple(names)} is not a prefix of {longest}.")
+    return longest

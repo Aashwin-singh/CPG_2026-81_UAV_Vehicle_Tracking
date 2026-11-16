@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from jmdst.data.io import write_sequence
@@ -23,7 +22,10 @@ from .common import (
     list_images,
     parse_csv_line,
     read_sequence_list,
+    write_ignore_regions,
 )
+
+GT_SOURCES = ("whole", "mot")
 
 
 def _candidate_image_roots(source_root: Path) -> list[Path]:
@@ -76,12 +78,34 @@ def _find_uavdt_layout(source_root: Path) -> tuple[dict[str, Path], dict[str, Pa
     return image_dirs, gt_files
 
 
+def _read_uavdt_mot_keys(mot_path: Path) -> set[tuple[int, int]]:
+    """(frame, target id) pairs that the official MOT ground truth scores.
+
+    ``<seq>_gt.txt`` is the file the toolkit's ``evaluateTracking.m`` reads. It
+    is a subset of ``<seq>_gt_whole.txt``: all three vehicle classes, without
+    some boxes that are partly out of view. Rows whose seventh field is 0 are
+    ignored by the toolkit, so they are left out here too.
+    """
+
+    keys: set[tuple[int, int]] = set()
+    with mot_path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            parts = parse_csv_line(line, min_fields=7)
+            if parts is None:
+                continue
+            if int(float(parts[6])) == 0:
+                continue
+            keys.add((int(float(parts[0])), int(float(parts[1]))))
+    return keys
+
+
 def _read_uavdt_annotations(
     annotation_path: Path,
     collapse_to_vehicle: bool,
     car_only: bool,
     image_width: int | None = None,
     image_height: int | None = None,
+    keep_keys: set[tuple[int, int]] | None = None,
 ) -> dict[int, list[ObjectAnnotation]]:
     annotations_by_frame = defaultdict_list()
     with annotation_path.open("r", encoding="utf-8") as handle:
@@ -99,6 +123,9 @@ def _read_uavdt_annotations(
             out_of_view = int(float(parts[6])) if len(parts) > 6 else None
             occlusion = int(float(parts[7])) if len(parts) > 7 else None
             source_class_id = int(float(parts[8])) if len(parts) > 8 else 1
+
+            if keep_keys is not None and (frame_id, track_id) not in keep_keys:
+                continue
 
             class_name = UAVDT_CLASS_MAP.get(source_class_id, "car")
             if car_only and class_name != "car":
@@ -158,16 +185,6 @@ def _read_uavdt_ignore_regions(annotation_path: Path, sequence_name: str) -> dic
     return regions
 
 
-def _write_ignore_regions(sequence_dir: Path, regions: dict[int, list[list[float]]]) -> None:
-    if not regions:
-        return
-    path = sequence_dir / "ignore_regions.jsonl"
-    with path.open("w", encoding="utf-8") as handle:
-        for frame_id in sorted(regions):
-            handle.write(json.dumps({"frame_id": frame_id, "regions_xywh": regions[frame_id]}, separators=(",", ":")))
-            handle.write("\n")
-
-
 def convert_uavdt(
     source_root: str | Path,
     output_root: str | Path,
@@ -176,8 +193,23 @@ def convert_uavdt(
     collapse_to_vehicle: bool = False,
     car_only: bool = True,
     copy_images: bool = False,
+    gt_source: str = "whole",
 ) -> list[Path]:
-    """Convert UAVDT sequences into the unified JMDST format."""
+    """Convert UAVDT sequences into the unified JMDST format.
+
+    ``gt_source`` chooses which boxes become ground truth:
+
+    * ``"whole"`` (default): every row of ``<seq>_gt_whole.txt``, the
+      detection annotation. The first data root was built from it.
+    * ``"mot"``: only the rows that also appear in ``<seq>_gt.txt``, the file
+      the official tracking evaluation scores against. Class and occlusion
+      are still read from ``<seq>_gt_whole.txt``, because ``_gt.txt`` does
+      not carry them. Use it with ``car_only=False``: the official tracking
+      ground truth contains trucks and buses.
+    """
+
+    if gt_source not in GT_SOURCES:
+        raise ValueError(f"gt_source must be one of {GT_SOURCES}, got {gt_source!r}.")
 
     source_root = Path(source_root)
     output_root = Path(output_root)
@@ -190,6 +222,16 @@ def convert_uavdt(
     for sequence_name in sequence_names:
         image_dir = image_dirs[sequence_name]
         annotation_path = gt_files[sequence_name]
+        keep_keys = None
+        if gt_source == "mot":
+            mot_path = annotation_path.parent / f"{sequence_name}_gt.txt"
+            annotation_path = annotation_path.parent / f"{sequence_name}_gt_whole.txt"
+            if not mot_path.is_file() or not annotation_path.is_file():
+                raise FileNotFoundError(
+                    f"gt_source='mot' needs both {mot_path.name} and {annotation_path.name} "
+                    f"in {annotation_path.parent}."
+                )
+            keep_keys = _read_uavdt_mot_keys(mot_path)
         images_by_frame = list_images(image_dir)
         first_image = next(iter(images_by_frame.values()), None)
         width, height = image_size(first_image) if first_image else (None, None)
@@ -199,6 +241,7 @@ def convert_uavdt(
             car_only=car_only,
             image_width=width,
             image_height=height,
+            keep_keys=keep_keys,
         )
 
         sequence_dir = output_root / "uavdt" / split / sequence_name
@@ -221,7 +264,7 @@ def convert_uavdt(
             class_names=list(CLASS_NAMES),
         )
         write_sequence(sequence_dir, info, records)
-        _write_ignore_regions(sequence_dir, _read_uavdt_ignore_regions(annotation_path, sequence_name))
+        write_ignore_regions(sequence_dir, _read_uavdt_ignore_regions(annotation_path, sequence_name))
         output_dirs.append(sequence_dir)
 
     return output_dirs

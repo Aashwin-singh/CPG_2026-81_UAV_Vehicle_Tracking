@@ -10,7 +10,7 @@ this project. Read alongside:
 
 **Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
 blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-251 tests pass. Final held-out test results are in `project_log.md`.
+339 tests pass. Final held-out test results are in `project_log.md`.
 
 ---
 
@@ -56,6 +56,29 @@ data/unified/<dataset>/<split>/<seq>/   seqinfo.json, annotations.jsonl,
 
 Everything under `data/`, `Datasets/`, `outputs/` is gitignored and
 regenerable. Only code is committed.
+
+A second data root, `data/unified_official/`, holds the same datasets in the
+official benchmark splits (lists in `configs/splits/official/`, written by
+`scripts/make_official_splits.py`). It differs from `data/unified/` in three
+ways: the split assignment; UAVDT ground truth is the official tracking
+ground truth with trucks and buses (`prepare_dataset.py uavdt --gt-source mot
+--all-vehicle-classes`); VisDrone keeps its ignore regions
+(`--keep-ignore-regions`). Every result up to November 2026 was measured on
+`data/unified/`; pass `--unified-root data/unified_official` to use the new
+one. Two checking scripts go with it: `scripts/score_uavdt_toolkit.py`
+(our evaluator against the UAVDT paper's baseline table) and
+`scripts/crosscheck_trackeval.py` (our evaluator against TrackEval, cloned
+into the gitignored `third_party/`).
+
+**Class of a track (scoring only).** `run_jmdst.py --write-class` makes the
+detector report a class per box; each matched detection votes for its class
+on the track with its confidence (`Track.vote_class`), and the leading class
+is written as the eighth field of the result row. Association never reads it,
+so boxes and identities are the same with or without the flag (checked on the
+shipping validation results, all 13 files). It exists for
+`evaluate.py --protocol visdrone-official` (`jmdst/eval/visdrone_official.py`),
+the VisDrone toolkit's per-class rules. The edge/ground path, the detection
+cache and the demos still use two-field detections and carry no class.
 
 ---
 
@@ -218,7 +241,7 @@ plausible-looking but wrong numbers rather than a crash.
 ## Running things
 
 ```bash
-python -m unittest discover -s tests          # 251 tests; use discover, not -m unittest tests.x
+python -m unittest discover -s tests          # 339 tests; use discover, not -m unittest tests.x
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val

@@ -40,6 +40,9 @@ class Detection:
     bbox_xywh: np.ndarray
     confidence: float = 1.0
     embedding: np.ndarray | None = None
+    # Detector class, if it reports one. Association ignores it; a matched
+    # track only counts it as a vote for its own class (Track.vote_class).
+    class_id: int | None = None
 
     def __post_init__(self) -> None:
         self.bbox_xywh = np.asarray(self.bbox_xywh, dtype=np.float64)
@@ -230,6 +233,7 @@ class Tracker:
                 detections[di].embedding,
                 detections[di].confidence if self.use_nsa else None,
             )
+            self.tracks[ti].vote_class(detections[di].class_id, detections[di].confidence)
         for ti, di in low_matches:
             low = low_detections[di]
             # NSA composes correctly here: a weak box carries a low confidence,
@@ -241,6 +245,7 @@ class Tracker:
                 low.embedding,
                 low.confidence if self.use_nsa else None,
             )
+            self.tracks[ti].vote_class(low.class_id, low.confidence)
         for ti in unmatched_tracks:
             self.tracks[ti].mark_missed()
         # Only high-score detections can seed a track -- low_detections is not
@@ -341,6 +346,7 @@ class Tracker:
             max_age=self.max_age,
             embedding=detection.embedding,
         )
+        track.vote_class(detection.class_id, detection.confidence)
         self.tracks.append(track)
         self._next_id += 1
 

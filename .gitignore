@@ -72,3 +72,6 @@ Thumbs.db
 
 # Reference papers are not committed (publisher copyright); keep them outside the repo.
 /*.pdf
+
+# Third-party tools cloned for cross-checks (TrackEval). Not part of the project.
+/third_party/

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from collections import defaultdict
@@ -131,3 +132,18 @@ def filter_sequence_names(names: Iterable[str], requested: set[str] | None) -> l
     if requested is None:
         return names
     return [name for name in names if name in requested]
+
+
+def write_ignore_regions(sequence_dir: Path, regions: dict[int, list[list[float]]]) -> None:
+    """Write per-frame ignore rectangles to ``ignore_regions.jsonl``.
+
+    Nothing is written when a sequence has no ignore regions.
+    """
+
+    if not regions:
+        return
+    path = sequence_dir / "ignore_regions.jsonl"
+    with path.open("w", encoding="utf-8") as handle:
+        for frame_id in sorted(regions):
+            handle.write(json.dumps({"frame_id": frame_id, "regions_xywh": regions[frame_id]}, separators=(",", ":")))
+            handle.write("\n")

@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     add_tracker_arguments(parser)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None, help="Cap frames per sequence (debugging).")
+    parser.add_argument("--write-class", action="store_true",
+                        help="Write each track's class (voted from its detections) as the eighth field of the "
+                             "result rows instead of -1. Needed for per-class scoring (VisDrone official protocol). "
+                             "Tracking itself is unchanged: boxes and identities are the same with or without it.")
     parser.add_argument("--async-latency", type=int, default=0,
                         help="With --async: detections come back this many processed frames late (offline stand-in "
                              "for a network round trip; 0 = by the next frame).")
@@ -65,7 +69,8 @@ def main() -> None:
     from ultralytics import YOLO
 
     det_conf = detector_conf(args)
-    detector = YoloDetector(YOLO(args.yolo), conf=det_conf, iou=args.iou, imgsz=args.imgsz, device=device)
+    detector = YoloDetector(YOLO(args.yolo), conf=det_conf, iou=args.iou, imgsz=args.imgsz, device=device,
+                            with_class=args.write_class)
     localizer = FELNetLocalizer(load_felnet(args.felnet, device=device), device=device)
     print(f"Loaded YOLO + FELNet on {device}. tau={args.tau}"
           + (f", BYTE [{det_conf}, {args.conf}) -> IoU<={args.byte_iou}" if args.byte else ""))
@@ -94,7 +99,7 @@ def main() -> None:
                 t0 = time.perf_counter()
                 outputs = jmdst.process_frame(image, image_size)
                 dataset_seconds += time.perf_counter() - t0
-                lines.extend(mot_lines(record.frame_id, outputs))
+                lines.extend(mot_lines(record.frame_id, outputs, write_class=args.write_class))
                 total_frames += 1
                 dataset_frames += 1
 

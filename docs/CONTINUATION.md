@@ -1,5 +1,9 @@
 # Continuation guide: picking up this project in a new chat
 
+> **Newer handover: `docs/HANDOVER.md` (2026-11-16).** Read that first; it
+> supersedes the status sections of this guide (git state, shipping
+> configuration, next task). The rules and the document map here still hold.
+
 Written 2026-11-09 at the end of a long working session, so that a fresh
 Claude chat (or a teammate) can continue without losing context. Read this
 first, then the documents in §2. Everything here is also recorded in more
@@ -107,7 +111,7 @@ Flags (both datasets, one configuration):
 
 ## 6. Verification standards (keep them)
 
-* Tests: `python -m unittest discover -s tests` (must use discover; **251 pass**).
+* Tests: `python -m unittest discover -s tests` (must use discover; **339 pass**).
 * `python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4` -> READY.
 * `python scripts/calibrate_link.py` -> 29/29.
 * **"No behaviour change" must be proven byte-identical** against a reference:
@@ -187,6 +191,20 @@ files; score the UAVDT toolkit baselines with our evaluator (validates it);
 cross-check HOTA with TrackEval; retrain on official train; tune on val; test
 once. Then compare with the published UAV trackers tabulated there (AMOT,
 MM-Tracker, DroneMOT, ...).
+
+**Status 2026-11-12: the no-training part is done** (`docs/WORKPLAN.md`
+Stage 0; log entry of that date). Split lists are in
+`configs/splits/official/`, the converted data is in `data/unified_official/`
+(the first root, `data/unified/`, is untouched), `scripts/evaluate.py` has
+`--protocol uavdt-official` and `--hota-matching trackeval`, and our
+evaluator reproduces the UAVDT paper's baseline table and TrackEval. Nothing
+has been retrained and no official test sequence has been run through our
+system. Stage 1 is under way: the training set is exported
+(`data/yolo_official/`), the detector run `official_m_lowlr` is the user's
+overnight job, and class-aware output (`run_jmdst.py --write-class`) and the
+VisDrone official scoring (`evaluate.py --protocol visdrone-official`) are
+built. Results on the official root are run with `--write-class` and scored
+with `--hota-matching trackeval` and the dataset's official protocol.
 
 ### 8.3 Other open threads
 

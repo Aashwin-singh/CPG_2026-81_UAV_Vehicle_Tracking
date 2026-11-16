@@ -96,6 +96,15 @@ class ConfirmedOutput:
     track_id: int
     bbox_xywh: np.ndarray
     confidence: float
+    class_id: int | None = None  # the track's voted class; None if the detector reports none
+
+
+def _detection_class(item: Sequence) -> int | None:
+    """Class of one detector result: ``(box, conf)`` has none, ``(box, conf, class_id)`` has one."""
+
+    if len(item) > 2 and item[2] is not None:
+        return int(item[2])
+    return None
 
 
 class JMDSTTracker:
@@ -416,17 +425,21 @@ class JMDSTTracker:
         # usual) and the weak pool (stage-3 rescue only). Without BYTE the
         # detector is already thresholded and everything is strong.
         low_detections: list[Detection] = []
+        # A detector result is (box, conf) or (box, conf, class_id). The class,
+        # when present, rides along to the track's class vote and nowhere else.
         if self.use_byte:
-            weak = [(b, c) for b, c in raw if float(c) < self.byte_conf_high]
-            raw = [(b, c) for b, c in raw if float(c) >= self.byte_conf_high]
+            weak = [d for d in raw if float(d[1]) < self.byte_conf_high]
+            raw = [d for d in raw if float(d[1]) >= self.byte_conf_high]
             # Weak boxes are matched IoU-only by definition, so they never need
             # an embedding -- no FELNet cost is added by widening the threshold.
             low_detections = [
-                Detection(np.asarray(b, dtype=np.float64), float(c), None) for b, c in weak
+                Detection(np.asarray(d[0], dtype=np.float64), float(d[1]), None, _detection_class(d))
+                for d in weak
             ]
 
-        boxes = [np.asarray(box, dtype=np.float64) for box, _conf in raw]
-        confidences = [float(conf) for _box, conf in raw]
+        boxes = [np.asarray(d[0], dtype=np.float64) for d in raw]
+        confidences = [float(d[1]) for d in raw]
+        classes = [_detection_class(d) for d in raw]
 
         embeddings: list[np.ndarray | None]
         if boxes and self.tracker.use_appearance:
@@ -440,7 +453,7 @@ class JMDSTTracker:
             embeddings = [None] * len(boxes)
 
         detections = [
-            Detection(boxes[i], confidences[i], embeddings[i]) for i in range(len(boxes))
+            Detection(boxes[i], confidences[i], embeddings[i], classes[i]) for i in range(len(boxes))
         ]
         self.tracker.predict()
         self.tracker.update(detections, low_detections)
@@ -560,6 +573,7 @@ class JMDSTTracker:
                     track_id=track.track_id,
                     bbox_xywh=box,
                     confidence=float(getattr(track, "last_confidence", 1.0)),
+                    class_id=track.class_id,
                 )
             )
         return outputs

@@ -59,6 +59,32 @@ class Track:
         if embedding is not None:
             self.embedding_history.append(embedding)
 
+        # Class votes: {class_id: summed detection confidence}. Empty when the
+        # detector reports no class, which is every run before November 2026.
+        self.class_votes: dict[int, float] = {}
+
+    def vote_class(self, class_id: int | None, weight: float | None = None) -> None:
+        """Record one detection's class for this track.
+
+        Each matched detection votes for its class with its confidence (1.0
+        if none is given). Nothing in association reads the votes; they only
+        decide the class written to the result file.
+        """
+
+        if class_id is None:
+            return
+        self.class_votes[int(class_id)] = self.class_votes.get(int(class_id), 0.0) + (
+            1.0 if weight is None else float(weight)
+        )
+
+    @property
+    def class_id(self) -> int | None:
+        """The class with the largest vote so far (lowest id on a tie), or None."""
+
+        if not self.class_votes:
+            return None
+        return min(self.class_votes, key=lambda c: (-self.class_votes[c], c))
+
     @classmethod
     def initiate(
         cls,
