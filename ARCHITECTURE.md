@@ -10,7 +10,7 @@ this project. Read alongside:
 
 **Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
 blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-339 tests pass. Final held-out test results are in `project_log.md`.
+349 tests pass. Final held-out test results are in `project_log.md`.
 
 ---
 
@@ -241,7 +241,7 @@ plausible-looking but wrong numbers rather than a crash.
 ## Running things
 
 ```bash
-python -m unittest discover -s tests          # 339 tests; use discover, not -m unittest tests.x
+python -m unittest discover -s tests          # 349 tests; use discover, not -m unittest tests.x
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val

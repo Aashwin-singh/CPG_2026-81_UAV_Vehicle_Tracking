@@ -8,6 +8,31 @@ stands, and what to do next. Details behind every number are in
 
 ---
 
+## Update, 2026-11-16 late evening (read this first)
+
+* **Committed:** `0bcaab9` and `355017f` on `async-detection` (local, not
+  pushed). Section 4 below describes the state before these commits.
+* The user now wants **better results than every published tracker** and
+  authorised running commands overnight. Honest position: UAVDT looks
+  promising (validation 77.4 MOTA / 85.7 IDF1 against the best published
+  test figures 55.1 / 74.7, AMOT), VisDrone does not yet (34.7 / 58.5 on four
+  classes against 46.0 / 61.4 on five). Nothing can be claimed before the
+  single test run. Do not promise an outcome.
+* **An overnight run was started at 22:41** (`outputs/official/overnight/`:
+  `run_overnight.sh`, `log.txt`, `DONE` when finished). It measures NMS,
+  confirm-hits, camera-motion width and input 1280 on validation, trains a
+  detector with ignore regions greyed out (`official_m_lowlr_960_masked`) and
+  the five-class probe (`official5_m_lowlr_960`). If you are reading this
+  after it finished and no later entry in `project_log.md` analyses it, that
+  analysis is the first thing to do.
+* Speed (machine not fully quiet): 45.7 FPS on UAVDT, 15.5 on the VisDrone
+  validation videos, where it falls with the frame size (8.9 FPS on the 4K
+  video, 42 to 55 on 1344 x 756).
+* New options: `--agnostic-nms`, `--confirm-hits`, `--cmc-max-width`,
+  `export_yolo_dataset.py --mask-ignore-splits train`. 349 tests.
+* The newest entry of `project_log.md` has the table of published results and
+  the list of where VisDrone MOTA is lost.
+
 ## 0. Instructions to the assistant reading this
 
 1. Read this file fully before doing anything. Then skim the five newest

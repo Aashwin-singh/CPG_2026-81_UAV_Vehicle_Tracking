@@ -13,13 +13,16 @@ so exporting does not multiply disk usage.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
+import numpy as np
 import yaml
+from PIL import Image
 
 from .io import iter_sequence_dirs, read_sequence, resolve_image_path
 from .schema import CLASS_NAMES, FrameRecord, SequenceInfo
@@ -33,6 +36,7 @@ class YoloExportStats:
     empty_labels: int = 0
     skipped_missing_image: list[str] = field(default_factory=list)
     per_split_images: dict[str, int] = field(default_factory=dict)
+    masked_images: int = 0
 
 
 def _place_image(src: Path, dst: Path) -> None:
@@ -43,6 +47,66 @@ def _place_image(src: Path, dst: Path) -> None:
         os.link(src, dst)
     except OSError:
         shutil.copy2(src, dst)
+
+
+MASK_FILL = 114  # the grey the detector pads images with
+
+
+def load_ignore_regions(sequence_dir: Path) -> dict[int, list[list[float]]]:
+    """Per-frame ignore rectangles of a converted sequence ({} if it has none)."""
+
+    path = sequence_dir / "ignore_regions.jsonl"
+    if not path.is_file():
+        return {}
+    regions: dict[int, list[list[float]]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            record = json.loads(line)
+            regions[int(record["frame_id"])] = record["regions_xywh"]
+    return regions
+
+
+def ignore_mask(
+    height: int, width: int, regions: list[list[float]], object_boxes: list[list[float]]
+) -> np.ndarray:
+    """Pixels to grey out: inside an ignore rectangle and outside every labelled box.
+
+    The datasets mark areas they did not annotate. Vehicles there are visible
+    but have no label, so an unmasked image teaches the detector that they are
+    background. Labelled objects that reach into such an area stay visible.
+    """
+
+    mask = np.zeros((height, width), dtype=bool)
+
+    def span(box):
+        x, y, w, h = box
+        x1, y1 = max(0, int(round(x))), max(0, int(round(y)))
+        x2, y2 = min(width, int(round(x + w))), min(height, int(round(y + h)))
+        return x1, y1, x2, y2
+
+    for box in regions:
+        x1, y1, x2, y2 = span(box)
+        if x2 > x1 and y2 > y1:
+            mask[y1:y2, x1:x2] = True
+    for box in object_boxes:
+        x1, y1, x2, y2 = span(box)
+        if x2 > x1 and y2 > y1:
+            mask[y1:y2, x1:x2] = False
+    return mask
+
+
+def _place_masked_image(src: Path, dst: Path, regions, object_boxes) -> bool:
+    """Write ``src`` with its ignore regions greyed out. False if nothing needed masking."""
+
+    with Image.open(src) as image:
+        pixels = np.array(image.convert("RGB"))
+    mask = ignore_mask(pixels.shape[0], pixels.shape[1], regions, object_boxes)
+    if not mask.any():
+        return False
+    pixels[mask] = MASK_FILL
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(pixels).save(dst, quality=95)
+    return True
 
 
 def _yolo_label_lines(record: FrameRecord, image_width: int, image_height: int) -> list[str]:
@@ -65,6 +129,7 @@ def export_yolo_split(
     dataset: str,
     split: str,
     stats: YoloExportStats,
+    mask_ignore: bool = False,
 ) -> None:
     sequence_dirs = iter_sequence_dirs(unified_root, dataset=dataset, split=split)
     images_dir = Path(output_root) / "images" / split
@@ -76,6 +141,7 @@ def export_yolo_split(
         info, records = read_sequence(sequence_dir)
         if info.image_width is None or info.image_height is None:
             raise ValueError(f"{sequence_dir}: seqinfo.json is missing image_width/image_height")
+        ignore = load_ignore_regions(sequence_dir) if mask_ignore else {}
 
         for record in records:
             src_image = resolve_image_path(sequence_dir, record.image_path)
@@ -85,6 +151,11 @@ def export_yolo_split(
 
             stem = f"{dataset}_{info.sequence}_{record.frame_id:06d}"
             dst_image = images_dir / f"{stem}{src_image.suffix}"
+            regions = ignore.get(record.frame_id)
+            if regions and not dst_image.exists():
+                boxes = [obj.bbox_xywh for obj in record.objects]
+                if _place_masked_image(src_image, dst_image, regions, boxes):
+                    stats.masked_images += 1
             _place_image(src_image, dst_image)
             stats.images_written += 1
             count += 1
@@ -126,7 +197,16 @@ def export_yolo_dataset(
     output_root: str | Path,
     datasets: Iterable[str] = ("visdrone", "uavdt"),
     splits: Iterable[str] = ("train", "val", "test"),
+    mask_ignore_splits: Iterable[str] = (),
 ) -> YoloExportStats:
+    """Export the unified data for detector training.
+
+    ``mask_ignore_splits`` names the splits (normally only ``train``) whose
+    images get their ignore regions greyed out; those images are written as
+    new files, all others are hard links to the source as before.
+    """
+
+    mask_ignore_splits = set(mask_ignore_splits)
     stats = YoloExportStats()
     present_splits: list[str] = []
     class_lists: list[list[str]] = []
@@ -137,7 +217,9 @@ def export_yolo_dataset(
             if not sequence_dirs:
                 continue
             split_had_data = True
-            export_yolo_split(unified_root, output_root, dataset, split, stats)
+            export_yolo_split(
+                unified_root, output_root, dataset, split, stats, mask_ignore=split in mask_ignore_splits
+            )
             class_lists.append(read_sequence(sequence_dirs[0])[0].class_names)
         if split_had_data:
             present_splits.append(split)

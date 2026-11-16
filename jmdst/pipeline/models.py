@@ -31,7 +31,8 @@ class YoloDetector:
     """
 
     def __init__(
-        self, model, conf: float = 0.55, iou: float = 0.2, imgsz: int = 640, device=None, with_class: bool = False
+        self, model, conf: float = 0.55, iou: float = 0.2, imgsz: int = 640, device=None, with_class: bool = False,
+        agnostic_nms: bool = False,
     ) -> None:
         self.model = model
         self.conf = conf
@@ -42,10 +43,15 @@ class YoloDetector:
         # can vote on their class. Off by default: the edge/ground wire format,
         # the detection cache and the demos all work with two-field results.
         self.with_class = with_class
+        # By default non-maximum suppression runs within each class, so one
+        # vehicle can keep two boxes of different classes (a "car" and a "van"
+        # on the same van). agnostic_nms=True suppresses across classes.
+        self.agnostic_nms = agnostic_nms
 
     def __call__(self, image) -> list[tuple]:
         results = self.model.predict(
-            image, conf=self.conf, iou=self.iou, imgsz=self.imgsz, device=self.device, verbose=False
+            image, conf=self.conf, iou=self.iou, imgsz=self.imgsz, device=self.device, verbose=False,
+            agnostic_nms=self.agnostic_nms,
         )
         result = results[0]
         detections: list[tuple] = []

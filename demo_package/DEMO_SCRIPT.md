@@ -40,11 +40,11 @@ the others speak.
 
 **Speaker: member 4 (metrics and experiments)**
 
-Expected last lines: `Ran 339 tests` and `OK`.
+Expected last lines: `Ran 349 tests` and `OK`.
 
 Say:
 
-> Before showing results we show why they can be trusted. This runs our 339
+> Before showing results we show why they can be trusted. This runs our 349
 > automated tests: the tracker, the Kalman filter, the metrics, the network
 > code and the data pipeline. They run without a GPU in about 20 seconds.
 > Beyond these, whenever we changed code for speed, we required the tracking

@@ -49,6 +49,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_tracker_arguments(parser)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None, help="Cap frames per sequence (debugging).")
+    parser.add_argument("--agnostic-nms", action="store_true",
+                        help="Suppress overlapping detector boxes across classes, not only within a class.")
     parser.add_argument("--write-class", action="store_true",
                         help="Write each track's class (voted from its detections) as the eighth field of the "
                              "result rows instead of -1. Needed for per-class scoring (VisDrone official protocol). "
@@ -70,7 +72,7 @@ def main() -> None:
 
     det_conf = detector_conf(args)
     detector = YoloDetector(YOLO(args.yolo), conf=det_conf, iou=args.iou, imgsz=args.imgsz, device=device,
-                            with_class=args.write_class)
+                            with_class=args.write_class, agnostic_nms=args.agnostic_nms)
     localizer = FELNetLocalizer(load_felnet(args.felnet, device=device), device=device)
     print(f"Loaded YOLO + FELNet on {device}. tau={args.tau}"
           + (f", BYTE [{det_conf}, {args.conf}) -> IoU<={args.byte_iou}" if args.byte else ""))

@@ -145,6 +145,7 @@ class JMDSTTracker:
         replay: str = "full",
         track_tau: int | str | None = None,
         tracking_update: str = "felnet",
+        confirm_hits: int | None = None,
     ) -> None:
         # With BYTE on, the detector is configured to emit boxes down to the
         # LOW threshold and this class splits them: >= byte_conf_high behaves
@@ -180,6 +181,9 @@ class JMDSTTracker:
             max_cosine_distance=max_cosine_distance, max_age=max_age,
             use_appearance=use_appearance, use_nsa=use_nsa,
             use_byte=use_byte, byte_iou_distance=byte_iou_distance,
+            # Frames of presence before a track is reported. None keeps the
+            # base framework's rule, tau + 1.
+            confirm_hits=confirm_hits,
         )
         self.frame_index = 0
         self.unavailable_detection_frames = 0  # detector returned None

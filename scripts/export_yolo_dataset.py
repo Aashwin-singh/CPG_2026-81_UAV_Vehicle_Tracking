@@ -23,6 +23,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-root", default="data/yolo")
     parser.add_argument("--datasets", nargs="+", default=["visdrone", "uavdt"])
     parser.add_argument("--splits", nargs="+", default=["train", "val", "test"])
+    parser.add_argument(
+        "--mask-ignore-splits", nargs="*", default=[],
+        help=(
+            "Splits whose images get the datasets' ignore regions greyed out (use: train). Vehicles in "
+            "those regions are visible but unlabelled; without masking they are taught as background."
+        ),
+    )
     return parser
 
 
@@ -33,10 +40,13 @@ def main() -> None:
         output_root=args.output_root,
         datasets=args.datasets,
         splits=args.splits,
+        mask_ignore_splits=args.mask_ignore_splits,
     )
     print(f"Images written: {stats.images_written}")
     print(f"Labels written: {stats.labels_written} ({stats.empty_labels} empty/background)")
     print(f"Objects written: {stats.objects_written}")
+    if args.mask_ignore_splits:
+        print(f"Images with ignore regions greyed out: {stats.masked_images}")
     for split, count in stats.per_split_images.items():
         print(f"  {split}: {count} images")
     if stats.skipped_missing_image:

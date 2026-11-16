@@ -49,7 +49,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 PROTOCOLS = {"uavdt": "uavdt-official", "visdrone": "visdrone-official"}
 DROPPABLE = ("nsa", "cmc", "byte")
-SHIPPING_VARIANT = {"update": "predict", "appearance": False, "drop": None}
+SHIPPING_VARIANT = {
+    "update": "predict", "appearance": False, "drop": None,
+    "nms_iou": 0.2, "agnostic": False, "confirm": None, "cmc_width": None,
+}
 VISDRONE_OUTLIER = "uav0000268_05773_v"  # the only 4K video in VisDrone-MOT
 
 
@@ -60,6 +63,14 @@ def variant_flags(variant: dict | None = None) -> list[str]:
     flags = [] if variant["appearance"] else ["--no-appearance"]
     flags += [f"--{name}" for name in DROPPABLE if name != variant["drop"]]
     flags += ["--tracking-update", variant["update"], "--write-class"]
+    if variant["nms_iou"] != SHIPPING_VARIANT["nms_iou"]:
+        flags += ["--iou", str(variant["nms_iou"])]
+    if variant["agnostic"]:
+        flags += ["--agnostic-nms"]
+    if variant["confirm"] is not None:
+        flags += ["--confirm-hits", str(variant["confirm"])]
+    if variant["cmc_width"] is not None:
+        flags += ["--cmc-max-width", str(variant["cmc_width"])]
     return flags
 
 
@@ -72,6 +83,14 @@ def setting_name(conf: float, byte_low: float, imgsz: int, tau: int, variant: di
         name += "_appearance"
     if variant["drop"]:
         name += f"_no-{variant['drop']}"
+    if variant["nms_iou"] != SHIPPING_VARIANT["nms_iou"]:
+        name += f"_nms{variant['nms_iou']:.2f}"
+    if variant["agnostic"]:
+        name += "_agnostic"
+    if variant["confirm"] is not None:
+        name += f"_confirm{variant['confirm']}"
+    if variant["cmc_width"] is not None:
+        name += f"_cmcw{variant['cmc_width']}"
     return name
 
 
@@ -109,17 +128,29 @@ def mota_without(per_sequence: dict | None, excluded: str = VISDRONE_OUTLIER) ->
 def all_settings(args) -> list[tuple]:
     """Every (conf, byte_low, imgsz, tau, variant) to run, in table order."""
 
+    nms_ious = getattr(args, "nms_iou", [SHIPPING_VARIANT["nms_iou"]])
+    agnostics = getattr(args, "agnostic_nms", ["off"])
+    confirms = getattr(args, "confirm_hits", [None])
+    cmc_widths = getattr(args, "cmc_max_width", [None])
     settings = []
-    for conf, byte_low, imgsz, tau, update, appearance in itertools.product(
-        args.conf, args.byte_low_conf, args.imgsz, args.tau, args.tracking_update, args.appearance
+    for conf, byte_low, imgsz, tau, update, appearance, nms_iou, agnostic, confirm, cmc_width in itertools.product(
+        args.conf, args.byte_low_conf, args.imgsz, args.tau, args.tracking_update, args.appearance,
+        nms_ious, agnostics, confirms, cmc_widths,
     ):
         if byte_low > conf:
             continue
-        settings.append((conf, byte_low, imgsz, tau, {"update": update, "appearance": appearance == "on", "drop": None}))
+        settings.append((conf, byte_low, imgsz, tau, {
+            "update": update, "appearance": appearance == "on", "drop": None,
+            "nms_iou": nms_iou, "agnostic": agnostic == "on", "confirm": confirm, "cmc_width": cmc_width,
+        }))
     for dropped in args.drop:
         settings.append((
             args.conf[0], args.byte_low_conf[0], args.imgsz[0], args.tau[0],
-            {"update": args.tracking_update[0], "appearance": args.appearance[0] == "on", "drop": dropped},
+            {
+                "update": args.tracking_update[0], "appearance": args.appearance[0] == "on", "drop": dropped,
+                "nms_iou": nms_ious[0], "agnostic": agnostics[0] == "on", "confirm": confirms[0],
+                "cmc_width": cmc_widths[0],
+            },
         ))
     return settings
 
@@ -137,12 +168,15 @@ def table_row(name: str, scores: dict[str, dict]) -> str:
         ]
     six = mota_without(scores.get("visdrone_per_sequence"))
     cells.append("-" if six is None else f"{six * 100:.1f}")
+    for dataset in ("uavdt", "visdrone"):
+        fps = (scores.get(dataset) or {}).get("FPS")
+        cells.append("-" if fps is None else f"{fps:.1f}")
     return "| " + " | ".join(cells) + " |"
 
 
 TABLE_HEADER = [
-    "| setting | UAVDT MOTA | IDF1 | HOTA | IDs | FP | FN | VisDrone MOTA | IDF1 | HOTA | IDs | FP | FN | VisDrone MOTA, 6 videos |",
-    "| --- |" + " ---: |" * 13,
+    "| setting | UAVDT MOTA | IDF1 | HOTA | IDs | FP | FN | VisDrone MOTA | IDF1 | HOTA | IDs | FP | FN | VisDrone MOTA, 6 videos | UAVDT FPS | VisDrone FPS |",
+    "| --- |" + " ---: |" * 15,
 ]
 
 
@@ -160,6 +194,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--appearance", nargs="+", default=["off"], choices=["off", "on"])
     parser.add_argument("--drop", nargs="*", default=[], choices=DROPPABLE,
                         help="Extra rows with one component switched off.")
+    parser.add_argument("--nms-iou", nargs="+", type=float, default=[SHIPPING_VARIANT["nms_iou"]],
+                        help="IoU above which the detector suppresses a weaker overlapping box.")
+    parser.add_argument("--agnostic-nms", nargs="+", default=["off"], choices=["off", "on"],
+                        help="on: suppress overlapping boxes across classes as well.")
+    parser.add_argument("--confirm-hits", nargs="+", type=int, default=[None],
+                        help="Frames of presence before a track is reported (default: tau + 1).")
+    parser.add_argument("--cmc-max-width", nargs="+", type=int, default=[None],
+                        help="Width limit, in pixels, of the image used for the camera-motion estimate.")
     parser.add_argument("--out", required=True, help="Folder for result files, scores and the table.")
     parser.add_argument("--label", default="sweep",
                         help="Name of the table files (<out>/<label>.md and .json), so several runs can share "

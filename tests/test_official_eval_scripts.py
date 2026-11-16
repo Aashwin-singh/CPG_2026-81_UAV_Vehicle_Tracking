@@ -220,7 +220,7 @@ class SweepHelperTests(unittest.TestCase):
         self.assertIsNone(mota_without(None))
         overall = {"MOTA": -0.15, "IDF1": 0.5, "HOTA": 0.4, "IDs": 0, "FP": 60, "FN": 170}
         row = table_row("x", {"visdrone": overall, "visdrone_per_sequence": per_sequence})
-        self.assertTrue(row.rstrip().endswith("| 70.0 |"))
+        self.assertTrue(row.rstrip().endswith("| 70.0 | - | - |"))
 
 
 if __name__ == "__main__":

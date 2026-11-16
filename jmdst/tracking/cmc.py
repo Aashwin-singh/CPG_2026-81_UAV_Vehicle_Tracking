@@ -59,11 +59,18 @@ class CameraMotionCompensator:
         max_iterations: int = 50,
         termination_eps: float = 1e-4,
         motion_type: str = "euclidean",
+        max_width: int | None = None,
     ) -> None:
         import cv2
 
         self._cv2 = cv2
         self.scale = float(scale)
+        # Upper limit, in pixels, on the width of the image ECC works on. With
+        # a fixed ``scale`` the cost grows with the frame: a quarter of a 4K
+        # frame is 960 pixels wide, fourteen times the pixels of a quarter of
+        # a UAVDT frame. None keeps the fixed scale (the behaviour of every
+        # result up to November 2026).
+        self.max_width = int(max_width) if max_width else None
         self.motion_type = motion_type
         modes = {
             # Rotation + translation. The default: UAV motion is dominated by
@@ -95,8 +102,11 @@ class CameraMotionCompensator:
 
         cv2 = self._cv2
         gray = _to_gray(image)
-        if self.scale != 1.0:
-            gray = cv2.resize(gray, None, fx=self.scale, fy=self.scale, interpolation=cv2.INTER_AREA)
+        scale = self.scale
+        if self.max_width is not None and gray.shape[1] * scale > self.max_width:
+            scale = self.max_width / gray.shape[1]
+        if scale != 1.0:
+            gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
         prev, self._prev_gray = self._prev_gray, gray
         if prev is None or prev.shape != gray.shape:
@@ -114,8 +124,8 @@ class CameraMotionCompensator:
         warp = warp.astype(np.float64)
         # Translation was estimated on the downscaled image; rescale it back to
         # full resolution. The linear part is scale-invariant.
-        if self.scale != 1.0:
-            warp[:, 2] /= self.scale
+        if scale != 1.0:
+            warp[:, 2] /= scale
         return warp
 
     def apply(self, tracks, warp: np.ndarray) -> None:

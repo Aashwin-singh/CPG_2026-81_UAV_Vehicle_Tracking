@@ -52,6 +52,112 @@ run's 796 s per epoch for 25,742 images: about 23 minutes per epoch. The
 previous run peaked at epoch 1 and stopped at epoch 21; if this one behaves
 the same it takes about 8 hours, and longer if it keeps improving.
 
+### Night 5: committed; speed measured; where we stand against published trackers; overnight run started (2026-11-16, late)
+
+**Committed** on `async-detection` (local, not pushed): `0bcaab9` (official
+splits and protocols, class output, tools, logs) and `355017f` (capstone
+report, paper draft, slides, poster). `docs/study/` stays uncommitted as the
+user asked. The user asked for better results than every current model, left
+the laptop on overnight and authorised running commands.
+
+**Speed** (this evening; desktop apps were open, so about 10 to 20% below a
+quiet machine: the Phase I system gave 58.3 / 31.3 FPS on its own validation
+split against the 64.1 / 39.5 recorded on a quiet machine).
+
+| Configuration, official validation split | UAVDT FPS | VisDrone FPS |
+|---|---:|---:|
+| Phase II system, input 960 | 45.7 | 15.5 |
+| Same detector, input 640 | 50.5 | 16.6 |
+
+UAVDT is above the 30 FPS camera rate at 960. VisDrone is not, and the input
+size is not the reason. Per video at 960:
+
+| Video | Frame size | FPS | Tracks per frame |
+|---|---|---:|---:|
+| uav0000086 | 1344 x 756 | 55.5 | 0.0 |
+| uav0000182 | 1344 x 756 | 41.7 | 16.3 |
+| uav0000339 | 1904 x 1071 | 31.5 | 10.6 |
+| uav0000305 | 1904 x 1071 | 20.3 | 22.1 |
+| uav0000117 | 2720 x 1530 | 17.0 | 12.6 |
+| uav0000137 | 2688 x 1512 | 14.0 | 26.8 |
+| uav0000268 | 3840 x 2160 | 8.9 | 3.3 |
+
+Speed falls with the frame size, not with the number of tracks. The
+camera-motion estimate works on a fixed quarter of the frame, which is
+960 x 540 for a 4K frame and 256 x 135 for a UAVDT frame. A width limit for
+that image (`--cmc-max-width`, new) is being measured tonight. The official
+VisDrone test-dev videos are mostly 1360 x 765 and 1920 x 1080.
+
+**Published results on the official test sets** (read 2026-11-16 from the
+comparison tables of AMOT, arXiv 2508.01730, and JitTrack, arXiv 2608.10485;
+each number is as reported by its authors and should be checked against its
+own paper before it is quoted). MOTA / IDF1.
+
+| Method | VisDrone2019 test | UAVDT test |
+|---|---|---|
+| ByteTrack | 35.7 / 37.0 | 41.6 / 59.1 |
+| UAVMOT | 36.1 / 51.0 | 46.4 / 67.3 |
+| OC-SORT | 39.6 / 50.4 | 47.5 / 64.9 |
+| FOLT | 42.1 / 56.9 | 48.5 / 68.3 |
+| STCMOT | 41.2 / 52.0 | 49.2 / 69.8 |
+| DroneMOT | 43.7 / 58.6 | 50.1 / 69.6 |
+| DFA-MOT | 42.9 / 58.3 | 49.9 / 69.3 |
+| MM-Tracker | 44.7 / 58.3 | 51.4 / 68.9 |
+| JitTrack (2026) | 38.4 / 53.1 | 46.7 / 68.1 |
+| **AMOT (2025), the best found** | **46.0 / 61.4** | **55.1 / 74.7** |
+| Ours, official **validation** (not test) | 34.7 / 58.5 (four classes) | 77.4 / 85.7 |
+
+Where that leaves us, stated plainly:
+
+* **UAVDT: promising.** Our validation figures are far above the published
+  test figures, but validation is easier than test (64% against 75% of boxes
+  under 32 x 32 px, and our five validation videos against twenty test
+  videos). Beating 55.1 / 74.7 on the test set is plausible; it is not known
+  until the single test run.
+* **VisDrone: not yet.** The published figures are for five classes
+  including pedestrians. Ours is for four vehicle classes on validation:
+  34.7 MOTA, or 46.6 on the six videos that are not 4K. IDF1 is already in
+  the published range. To claim a better VisDrone result than AMOT we need
+  pedestrians at all, higher recall, and better vehicle classes. That is not
+  a certain outcome by 5 December and should not be promised.
+
+**Where VisDrone MOTA is lost, and what could recover it** (validation,
+40,150 vehicle boxes; 19,883 misses, 6,288 false positives):
+
+| Loss | Size | Candidate | Status |
+|---|---|---|---|
+| Class mistakes (van as car) | 12.9 MOTA: 47.6 with class ignored against 34.7 | A class decision from the whole track by a small classifier on crops; class-balanced detector training | Not started |
+| Missed vehicles | 43% of boxes even with class ignored | Ignore regions greyed out in training; more training images (VisDrone-DET, needs a download); input size by frame size or tiling for large frames | First one running tonight |
+| New tracks reported late | A track is reported only after 4 frames of presence | `--confirm-hits` 2 or 3 | Running tonight |
+| Two boxes on one vehicle | 12 to 19% of "car" boxes sit on nothing | Suppression across classes (`--agnostic-nms`), NMS IoU | Running tonight |
+| Detection interval | tau 2: +1.7 MOTA VisDrone, +0.6 UAVDT | An "accuracy mode" at 50% more detector calls | Measured; a choice |
+| Pedestrians (needed for the five-class protocol) | Unknown | Five-class detector | Probe running tonight |
+
+**New options** (all off by default; 349 tests pass): `run_jmdst.py
+--agnostic-nms`, `--confirm-hits N`, `--cmc-max-width W`;
+`export_yolo_dataset.py --mask-ignore-splits train` (grey out ignore regions,
+keeping labelled boxes visible; checked by eye on a UAVDT frame, where the
+two car parks with unlabelled cars disappear); the same axes in
+`sweep_official_val.py`, which now also prints FPS.
+
+**Overnight run** (started 22:41, `outputs/official/overnight/`, script
+`run_overnight.sh`, progress in `log.txt`, `DONE` when finished; validation
+data only, no test split):
+
+1. Inference only, current detector: NMS IoU 0.2 / 0.45 within and across
+   classes; confirm hits 2 and 3; camera-motion width 320 and 480; input
+   1280. Tables `nms.md`, `confirm.md`, `cmc_width.md`, `imgsz.md` in
+   `outputs/official/ablations_det960/`.
+2. Detector with ignore regions greyed out: export
+   `data/yolo_official_masked/`, train `official_m_lowlr_960_masked` (same
+   recipe, patience 3), score per dataset, sweep conf 0.45 / 0.55 / 0.65 into
+   `outputs/official/sweep_masked/`.
+3. Five-class probe `official5_m_lowlr_960` (vehicles + pedestrians, detector
+   only), scored with `val_detector_by_dataset.py --export-root
+   data/yolo_official5` into `overnight/five_class_detector_val.json`.
+
+Expected to finish in the morning of 2026-11-17.
+
 ### Night 4: ablations on official validation data; report in the college format (2026-11-16)
 
 The user ran the three ablation commands. The pedestrian probe detector
