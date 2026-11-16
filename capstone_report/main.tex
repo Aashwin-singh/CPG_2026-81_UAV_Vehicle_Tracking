@@ -1,0 +1,134 @@
+%==============================================================
+% Capstone Project Report, End-Semester Evaluation
+% Layout follows the college's "Report Format Guidelines" and the
+% structure of "Capstone File End Sem" (TIET template):
+%   A4 portrait; margins 1.5in left, 1in top/bottom/right;
+%   Times New Roman 12 pt; line spacing 1.5;
+%   chapter names 16 pt bold, headings 14 pt bold;
+%   table content and all captions 10 pt;
+%   page number bottom centre; references single spaced, numbered [n].
+%
+% Build on Overleaf: upload this folder (or capstone_report_overleaf.zip),
+% main file main.tex, compiler pdfLaTeX. Compile twice.
+%
+% BEFORE SUBMITTING: fill in the block "Project and team details" below,
+% then search the whole project for \todo to find what is still open.
+%==============================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[a4paper,left=1.5in,right=1in,top=1in,bottom=1in]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{titlesec}
+\usepackage[titles]{tocloft}
+\usepackage{cite}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+
+%------------------------------------------------------------------
+% Project and team details. Replace every placeholder.
+%------------------------------------------------------------------
+\newcommand{\ProjectTitle}{Multi-Vehicle Tracking from UAV Video with Periodic Detection and Motion-Predicted Tracking Frames}
+\newcommand{\CPGNo}{\underline{\hspace{1cm}}}
+\newcommand{\ReportMonthYear}{December 2026}
+\newcommand{\Programme}{BE Third Year -- BE CoE/CSE}
+\newcommand{\SemesterText}{5th semester (2026)}
+\newcommand{\MentorName}{Name of Faculty Mentor}
+\newcommand{\MentorDesignation}{Designation}
+\newcommand{\CoMentorName}{Name of Faculty Co-Mentor (if any)}
+\newcommand{\CoMentorDesignation}{Designation}
+\newcommand{\HoDName}{Name of the Department Head}
+% Roll number and name of each team member.
+\newcommand{\RollA}{Roll No. 1}\newcommand{\NameA}{NAME OF STUDENT 1}
+\newcommand{\RollB}{Roll No. 2}\newcommand{\NameB}{NAME OF STUDENT 2}
+\newcommand{\RollC}{Roll No. 3}\newcommand{\NameC}{NAME OF STUDENT 3}
+\newcommand{\RollD}{Roll No. 4}\newcommand{\NameD}{NAME OF STUDENT 4}
+\newcommand{\RollE}{Roll No. 5}\newcommand{\NameE}{NAME OF STUDENT 5}
+
+%------------------------------------------------------------------
+% Layout
+%------------------------------------------------------------------
+\onehalfspacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{8pt}
+\pagestyle{plain}
+\raggedbottom
+
+% Chapter name: 16 pt bold, right aligned, thick rule below (as in the template).
+\titleformat{\chapter}[block]
+  {\raggedleft\bfseries\fontsize{16}{19}\selectfont}{}{0pt}{}
+  [\vspace{4pt}{\titlerule[3pt]}]
+\titlespacing*{\chapter}{0pt}{-24pt}{22pt}
+% Headings: 14 pt bold.
+\titleformat{\section}{\centering\bfseries\fontsize{14}{17}\selectfont}{\thesection}{0.6em}{}
+\titlespacing*{\section}{0pt}{14pt}{4pt}
+\titleformat{\subsection}{\bfseries\normalsize}{\thesubsection}{0.6em}{}
+\titlespacing*{\subsection}{0pt}{10pt}{2pt}
+\titleformat{\subsubsection}{\bfseries\itshape\normalsize}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\subsubsection}{0pt}{8pt}{0pt}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+% Figures, tables and algorithms are numbered straight through the report.
+\counterwithout{figure}{chapter}
+\counterwithout{table}{chapter}
+\renewcommand{\figurename}{FIGURE}
+\renewcommand{\tablename}{TABLE}
+\captionsetup{font=footnotesize,labelsep=colon,justification=centering}
+% Table content: 10 pt (\footnotesize is 10 pt in a 12 pt document).
+\newcommand{\tabfont}{\footnotesize}
+
+% Contents and lists.
+\renewcommand{\contentsname}{TABLE OF CONTENTS}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+\renewcommand{\listtablename}{LIST OF TABLES}
+\renewcommand{\bibname}{APPENDIX A: REFERENCES}
+\renewcommand{\cftchapfont}{\bfseries}
+\renewcommand{\cftfigpresnum}{Figure }
+\renewcommand{\cfttabpresnum}{Table }
+\setlength{\cftfignumwidth}{5.2em}
+\setlength{\cfttabnumwidth}{5.2em}
+\setlength{\cftbeforechapskip}{4pt}
+
+% Shared macros.
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TO FILL: #1]}}}
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\iou}{\mathrm{IoU}}
+\newcommand{\frontchapter}[1]{\chapter*{#1}\addcontentsline{toc}{chapter}{#1}}
+
+\begin{document}
+
+\input{frontmatter}
+
+\pagenumbering{arabic}
+\input{chapters/ch1_introduction}
+\input{chapters/ch2_requirements}
+\input{chapters/ch3_methodology}
+\input{chapters/ch4_design}
+\input{chapters/ch5_implementation}
+\input{chapters/ch6_conclusions}
+\input{chapters/ch7_metrics}
+
+\input{backmatter}
+
+\end{document}

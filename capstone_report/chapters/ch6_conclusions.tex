@@ -1,0 +1,116 @@
+\chapter{CONCLUSIONS AND FUTURE DIRECTIONS}
+\label{ch:concl}
+
+\section{Conclusions}
+
+We built a multi-vehicle tracker for UAV video on the periodic-detection
+framework of JMDST and improved it by measurement, one change at a time. The
+most effective change was also the simplest: on frames without a detector,
+report and keep the camera-compensated Kalman prediction, and use the crop
+network only to decide whether a target is present.
+
+On our first, own held-out test split the system reached HOTA 61.4 on UAVDT
+and 54.7 on VisDrone2019 with 42 and 59 identity switches. We then moved the
+whole evaluation to the official benchmark splits and scoring rules, with an
+evaluator that reproduces the published UAVDT baseline table and agrees with
+the reference tool. On the official validation data the system reaches MOTA
+77.4, IDF1 85.7 and HOTA 66.0 on UAVDT, and MOTA 34.7, IDF1 58.5 and HOTA
+48.3 on VisDrone with its four vehicle classes scored separately. The
+central finding held under the stricter protocol: keeping the predicted box
+is worth 8.5 MOTA points and 20 IDF1 points on UAVDT and 13 MOTA points on
+VisDrone, and it cuts identity switches by a factor of ten and of four.
+
+A deployment simulation showed that an unprotected detection link is
+fragile, that 10\% Reed--Solomon parity restores it under random loss of up
+to 5\%, and that asynchronous detection with rewind and replay keeps the
+tracker working at link delays where a design that waits for each reply
+stops working altogether.
+
+The work also has clear limits. The reported system tracks vehicles only.
+Its weakest point is the class of a vehicle on VisDrone, where vans are often
+reported as cars. The deployment study is a simulation on one laptop, with a
+software link and a compute-limited process in place of a radio and an
+embedded board. And the single run on the official test sets, which closes
+the comparison with published trackers, remains to be made at the time of
+writing.
+
+\section{Environmental, Economic and Societal Benefits}
+
+\textbf{Environmental.} Traffic that is measured can be managed: signal
+timing, diversions and incident response all depend on knowing how vehicles
+move, and smoother traffic burns less fuel. A UAV can provide that
+measurement where no fixed sensors exist, without road works to install
+them. Within the system, running the detector on a third of the frames cuts
+the largest part of the computing work, and with it the energy that a
+battery-powered aircraft spends on computing.
+
+\textbf{Economic.} The system is built entirely from open-source software and
+public data and runs on one consumer laptop. A design that detects on every
+third frame, and that can move the detector to the ground, lowers the cost of
+the computer a UAV must carry. For a road authority, a UAV survey is a cheap
+alternative to a permanent camera network on roads that need watching only
+sometimes.
+
+\textbf{Societal.} Reliable tracks are the basis for counting vehicles,
+finding congestion, spotting stopped vehicles and wrong-way driving, and
+reconstructing incidents. These support road safety and emergency response.
+The system tracks vehicles as boxes with numbers; it does not read number
+plates or identify people. Any real use would still have to respect the rules
+for flying UAVs and for recording in public places.
+
+\section{Reflections}
+
+\textbf{Measure before believing.} Several of our early expectations were
+wrong. We expected appearance features to help matching, a dedicated crop
+network to locate a target better than a motion model, and more training to
+give a better detector. Each was contradicted by a measurement. Without the
+rule of testing one change at a time on validation data, those beliefs would
+have been built into the system.
+
+\textbf{The evaluation deserves as much care as the method.} Our first splits
+contained official test sequences in the training part, our HOTA differed
+slightly from the reference implementation, and one benchmark scores classes
+in a way we had not implemented. None of this was visible from inside the
+project; all of it surfaced only when we compared against published numbers
+and reference tools. A result is only as good as the protocol behind it.
+
+\textbf{Tests pay for themselves.} The requirement that a refactoring leave
+the output byte-identical caught errors that no reading of the code would
+have found, and let us change the system with confidence late in the
+project.
+
+\textbf{Negative results are results.} A fair part of the work produced
+changes that did not help. Writing them down with their numbers saved us from
+trying them again and shaped the next step each time.
+
+\textbf{Planning under a deadline.} Splitting the last phase into stages with
+gates, each ending in a system that could be presented, let us attempt the
+harder evaluation without risking the result we already had.
+
+\section{Future Work}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt, topsep=2pt]
+  \item \textbf{The official test run.} Freeze the Phase~II configuration and
+  run the official UAVDT test set and VisDrone test-dev once, to place the
+  system beside published trackers.
+  \item \textbf{Pedestrians.} The official VisDrone protocol scores five
+  classes. The data root and the training set for a fifth class are
+  prepared; the tracker needs class-aware matching and probably different
+  motion noise for pedestrians.
+  \item \textbf{Vehicle class.} Vans are the weak class. A detector that
+  separates van from car better, or a class decision that uses the whole
+  track, would raise the per-class VisDrone score directly.
+  \item \textbf{High-resolution video.} Choosing the detector's input size
+  from the frame size, or detecting on tiles, for videos much larger than
+  the training data.
+  \item \textbf{Ignore regions in training.} Vehicles inside regions that the
+  datasets mark as not annotated are currently taught to the detector as
+  background; masking those regions during training should be tested.
+  \item \textbf{A cheaper presence test.} FELNet now only decides whether a
+  target is present. That decision could probably be made more cheaply, which
+  matters most on a UAV without a graphics card.
+  \item \textbf{Deployment.} Repeat the on-board baseline with the final
+  tracker; add region-of-interest encoding and retransmission within the
+  deadline; carry the class over the link; and test on an embedded computer
+  with a real radio.
+\end{itemize}

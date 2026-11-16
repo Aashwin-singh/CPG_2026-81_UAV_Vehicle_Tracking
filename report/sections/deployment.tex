@@ -1,0 +1,168 @@
+\section{Edge--Ground Deployment}
+\label{sec:deploy}
+
+The tracker of Section~\ref{sec:method} was described as one program reading
+frames from disk. On an aircraft the conditions differ in three ways. The
+camera delivers frames at a fixed rate whether or not the computer is ready.
+The on-board computer is small. And if the detector is placed on a ground
+station, every detection frame must cross a radio link. This section
+describes the simulation we built to study these conditions and the two
+mechanisms we added to cope with the link.
+
+\subsection{Split Architecture}
+
+The detector is the heaviest component and is needed on one frame in three.
+Everything else is light. We therefore place the whole tracker on the UAV
+(the \emph{edge}) and only the detector on the \emph{ground}
+(Fig.~\ref{fig:split}). Tracking frames never leave the aircraft.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=11mm,
+              inner sep=2pt},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[blk, text width=14mm] (cam) at (-3.55,0) {Camera\\30 fps};
+  \node[blk, text width=24mm] (edge) at (-1.0,0) {\textbf{Edge (UAV)}\\motion comp., Kalman, FELNet, matching};
+  \node[blk, text width=12mm] (link) at (1.55,0) {\textbf{Link}\\emulator};
+  \node[blk, text width=14mm] (gnd) at (3.55,0) {\textbf{Ground}\\YOLOv11m};
+  \draw[arr] (cam) -- (edge);
+  \draw[arr] ([yshift=2.2mm]edge.east) -- ([yshift=2.2mm]link.west);
+  \draw[arr] ([yshift=2.2mm]link.east) -- ([yshift=2.2mm]gnd.west);
+  \draw[arr] ([yshift=-2.2mm]gnd.west) -- ([yshift=-2.2mm]link.east);
+  \draw[arr] ([yshift=-2.2mm]link.west) -- ([yshift=-2.2mm]edge.east);
+  \node[font=\scriptsize, align=center] at (1.55,1.05) {detection frames, JPEG over UDP};
+  \node[font=\scriptsize, align=center] at (1.55,-1.05) {boxes and confidences};
+  \node[font=\scriptsize, align=center] at (1.55,-1.5) {delay, jitter, rate, buffer, loss};
+\end{tikzpicture}
+\caption{The split deployment. Three processes exchange UDP datagrams and
+read one clock.}
+\label{fig:split}
+\end{figure}
+
+In our implementation the tracker receives its detector as a function
+argument. For the split system we pass in a different function, which
+compresses the frame, sends it to the ground and waits for the reply. The
+tracker itself is unchanged. If no complete reply arrives within a deadline
+(150\,ms unless stated), the function reports that no result is available
+and the frame is handled by the tracking branch. This is the base
+framework's own way of surviving a missed detection, now also covering the
+network. Over a perfect link with lossless frames, the split system
+reproduces the output of the single-process tracker byte for byte on all 13
+validation sequences.
+
+\subsection{Transport}
+
+A detection frame is compressed as JPEG (quality 90) and cut into datagrams
+of at most 1400 bytes, each with a 12-byte header that carries a message
+number, the datagram index and the datagram count. A UAVDT frame needs 54
+to 124 datagrams and a VisDrone frame about twice as many. Datagrams are
+sent over UDP and are never retransmitted, as on a real-time video link: a
+reply that arrives late is of no use. A frame is therefore usable only if
+all of its $n$ datagrams arrive. With independent loss probability $p$ per
+datagram,
+\begin{equation}
+P_{\text{frame}}=(1-p)^{n}.
+\label{eq:survival}
+\end{equation}
+For $n=75$ this is 69\% at $p=0.5\%$ and 22\% at $p=2\%$.
+
+\subsection{Link Model}
+
+The link is a separate process that relays datagrams between edge and
+ground and applies a model of the channel to each direction. The model
+follows NetEm~\cite{hemminger2005netem} and reads the same configuration
+syntax. A datagram passes through a transmit buffer with tail drop, a
+transmitter that serialises it in $8(b+28)/r$ seconds for a payload of $b$
+bytes at rate $r$ bits per second, a loss stage, and a propagation delay
+with jitter. Loss is either independent or follows the Gilbert--Elliott
+model~\cite{gilbert1960burst,elliott1963burst}, a two-state chain that moves
+from good to bad with probability $g$ per datagram and back with probability
+$r_b$; the mean loss is $g/(g+r_b)$ and the mean burst is $1/r_b$ datagrams
+when the bad state drops everything. Loss is applied after transmission, so
+a lost datagram still occupies air time. A calibration script configures the
+emulator, measures delay, jitter, loss rate, burst length, throughput and
+buffer behaviour, and compares them with the settings; all 29 checks pass.
+
+\subsection{Simulating the UAV}
+
+The edge process is restricted with an operating-system job object: a hard
+cap on processor time, a choice of cores, and a memory limit. We describe
+the result as a compute budget (for example four cores) and not as a
+particular board.
+
+The camera is a separate process. It publishes frame $k$ at time
+$t_0+k/30$\,s into shared memory. The edge always takes the newest frame.
+Frames it was too busy to take are skipped; for each skipped frame the
+tracks are advanced by the Kalman prediction only.
+
+Real-time runs are scored with the streaming-perception
+rule~\cite{li2020streaming}. Camera frame $j$ is compared with the newest
+result that was finished by the capture time of frame $j$. A result is thus
+never credited to the frame it was computed from, and both latency and
+skipped frames lower the score.
+
+On a single laptop the edge and the ground compete for one power budget: a
+busy processor-only edge slowed the ground's graphics card from about 15 to
+42\,ms per frame. Two real machines would not interact in this way. For
+sweeps the ground therefore answers from a table of precomputed detections,
+released after the time the detector took for that frame on an idle
+machine. We verified that this modelled ground gives the same tracking
+output as the live detector.
+
+\subsection{Forward Error Correction}
+\label{sec:fec}
+
+Equation~\eqref{eq:survival} makes a large frame fragile. We protect each
+message with a systematic Reed--Solomon erasure
+code~\cite{reed1960codes,plank1997rs}. The $k$ data datagrams are sent
+unchanged, followed by $m=\lceil\rho k\rceil$ parity datagrams for an
+overhead ratio $\rho$. Each parity datagram is a linear combination of the
+data datagrams over the field $\mathrm{GF}(2^8)$, with coefficients from a
+Cauchy matrix~\cite{blomer1995cauchy}. Every square sub-matrix of a Cauchy
+matrix is invertible, so the receiver can rebuild the message from any $k$
+of the $k+m$ datagrams by solving a small linear system for the missing
+ones. The message is lost only if more than $m$ datagrams are lost:
+\begin{equation}
+P_{\text{frame}}=\sum_{e=0}^{m}\binom{k+m}{e}p^{e}(1-p)^{k+m-e}.
+\label{eq:fec}
+\end{equation}
+With $k=75$ and $\rho=0.1$ ($m=8$), \eqref{eq:fec} gives more than 99.9\% at
+$p=2\%$. The ground protects its reply with the overhead the request
+carried, so one setting on the edge configures both directions. With
+$\rho=0$ the datagrams are identical to the unprotected format.
+
+\subsection{Asynchronous Detection}
+\label{sec:async}
+
+In the design above the edge waits for each reply. During the round trip it
+processes nothing, and when the round trip exceeds the deadline it never
+receives a detection at all. We therefore let the edge continue:
+
+\begin{enumerate}
+  \item On a detection frame the edge stores a snapshot of the tracker
+  state, sends the frame, and processes the frame at once with the tracking
+  branch.
+  \item It keeps processing new frames and records them in a journal.
+  \item When the reply arrives, the edge restores the snapshot, runs the
+  detection branch with the reply on the frame it was computed from, and
+  replays the journal up to the present.
+\end{enumerate}
+
+The idea of replaying cached frames after a late server result comes from
+Glimpse~\cite{chen2015glimpse}. Two replay modes are implemented. In
+\emph{full} replay each journalled frame is processed again by the complete
+tracking branch; the state after catching up is then exactly the state a
+zero-latency detector would have produced, which we check offline with an
+artificially delayed local detector. In \emph{coast} replay the tracks are
+only advanced by the Kalman prediction, which is cheaper.
+
+One further change was necessary. The tracker's rules contain $\tau$: a
+track is confirmed after $\tau+1$ frames, and only tracks updated within
+$\tau+1$ frames are candidates for matching. These rules assume that a
+detection arrives every $\tau$ frames. With asynchronous detection the gap
+between applied detections is the round trip, not the request interval. The
+tracker therefore measures the gap between consecutive applied detections
+and sets its rules from the 90th percentile of the last twelve gaps. Because
+the edge no longer waits, it can also request a new detection as soon as
+the previous reply has returned.

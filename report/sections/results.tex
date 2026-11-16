@@ -1,0 +1,412 @@
+\section{Results}
+\label{sec:results}
+
+Sections~\ref{sec:res-steps} to~\ref{sec:res-negative} concern the tracker,
+run offline. Section~\ref{sec:res-deploy} gives the real-time deployment
+results.
+
+\subsection{Step-by-Step Development}
+\label{sec:res-steps}
+
+Table~\ref{tab:steps} lists validation HOTA after each adopted change. The
+two largest steps are at the two ends: the detector (rows 2 and 3) and the
+tracking-frame geometry (last row). Camera-motion compensation matters far
+more on VisDrone, whose sequences contain more camera movement.
+
+\begin{table}[t]
+\caption{Validation HOTA after each adopted change}
+\label{tab:steps}
+\centering
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Configuration & UAVDT & VisDrone\\
+\midrule
+Baseline (YOLOv11n detector) & 38.7 & 42.0\\
++ YOLOv11m detector & 41.5 & 43.5\\
++ lower learning rate & 44.3 & 45.4\\
++ NSA Kalman update & 45.4 & 46.6\\
++ camera-motion compensation & 45.7 & 51.1\\
++ weak-detection round (band 0.4) & 46.6 & 51.8\\
++ predicted box on tracking frames,\\
+\quad weak band 0.1 & \best{50.1} & \best{60.8}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+NSA and camera-motion compensation were also tested in all four
+combinations. Without either, HOTA is 44.3 on UAVDT and 45.4 on VisDrone;
+with NSA alone 45.4 and 46.6; with compensation alone 44.2 and 48.3; with
+both 45.7 and 51.1. The two are complementary. The detector confidence
+threshold was swept from 0.45 to 0.65 in the final configuration, and 0.55
+was the best value for each dataset separately.
+
+\subsection{Appearance Against Overlap Matching}
+\label{sec:res-assoc}
+
+Table~\ref{tab:assoc} compares the base framework's appearance-first
+matching with matching by overlap alone, on the test split, in the
+configuration we used in August (before the last row of
+Table~\ref{tab:steps}). Overlap matching is better on both datasets, by 7.2
+HOTA on UAVDT and 3.3 on VisDrone, with less than half the identity
+switches. It is also faster, since FELNet no longer has to run on every
+detection.
+
+\begin{table}[t]
+\caption{Matching by appearance and by overlap (test split, August
+configuration)}
+\label{tab:assoc}
+\centering
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Dataset & Matching & HOTA & IDF1 & ID sw.\\
+\midrule
+\multirow{2}{*}{UAVDT} & appearance first & 40.6 & 50.0 & 2258\\
+ & overlap only & \best{47.8} & \best{59.7} & \best{637}\\
+\midrule
+\multirow{2}{*}{VisDrone} & appearance first & 46.0 & 55.1 & 734\\
+ & overlap only & \best{49.3} & \best{59.7} & \best{317}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We believe the cause is the input. A 16-dimensional feature from a
+$64\times64$ crop of a vehicle that occupies a few hundred pixels does not
+separate one car from the next. We tried to strengthen the embedding by
+re-balancing FELNet's loss, first by normalising the overlap targets and
+then by raising $\lambda_1$ to 30 and 100. The gap in similarity between
+same-vehicle and different-vehicle pairs grew from 0.65 to 0.78, but the
+localisation IoU fell from 0.634 to as low as 0.522, and appearance matching
+still did not reach overlap matching on validation (39.2 against 43.2 HOTA
+on UAVDT).
+
+\subsection{Where Identity Switches Come From}
+
+To decide what to improve next, we traced every identity switch on the test
+split in the August configuration. For each ground-truth track we followed
+which predicted identity was paired with it, frame by frame. A switch with
+no gap, where the object was paired on both sides of the change, is a
+matching error. A switch after one or more unpaired frames follows a loss of
+the target. Only 38 of 641 switches on UAVDT (5.9\%) and 59 of 329 on
+VisDrone (17.9\%) were matching errors. The gap lengths peak at four to five
+frames, the time a re-detected vehicle needs to be confirmed again as a new
+track.
+
+So identities were being lost mainly because tracks drifted off their
+targets between detections, not because the matcher confused two vehicles.
+This ruled out a planned change to the matching stage and pointed to the
+tracking frames.
+
+\subsection{Geometry on Tracking Frames}
+\label{sec:res-predict}
+
+Table~\ref{tab:modes} compares the three modes of
+Section~\ref{sec:trackbranch} on validation data, with all else equal. Not
+fusing FELNet's box into the motion state (\emph{display}) already gains
+1.2 and 4.1 HOTA. Reporting the prediction as well (\emph{predict}) gains a
+further 1.8 and 4.0. Identity switches fall by about two thirds.
+
+\begin{table}[t]
+\caption{Tracking-frame modes on validation ($\tau=3$, weak band 0.4)}
+\label{tab:modes}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+ & \multicolumn{4}{c}{UAVDT} & \multicolumn{4}{c}{VisDrone}\\
+\cmidrule(lr){2-5}\cmidrule(l){6-9}
+Mode & HOTA & AssA & IDF1 & IDs & HOTA & AssA & IDF1 & IDs\\
+\midrule
+fuse (base) & 46.6 & 55.8 & 61.1 & 60 & 51.8 & 54.4 & 64.8 & 519\\
+display & 47.8 & 57.3 & 63.2 & 24 & 55.9 & 61.9 & 72.4 & 258\\
+predict & \best{49.6} & \best{60.2} & \best{64.4} & \best{21} & \best{59.9} & \best{65.8} & \best{75.6} & \best{198}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Our reading is as follows. Over the two frames between detections a vehicle
+moves almost in a straight line, so after camera-motion compensation the
+constant-velocity prediction is accurate. FELNet's box, with a mean IoU of
+0.634, has more error than that. Each fused box also perturbs the velocity
+estimate, so the error grows over the gap and some tracks miss their
+detection at the next detection frame.
+
+Fig.~\ref{fig:tau} supports this reading. The longer the gap, the larger the
+advantage of prediction: at $\tau=6$ it is 4.9 HOTA on UAVDT and 13.4 on
+VisDrone. With prediction, detecting on every sixth frame is as accurate as
+the base mode detecting on every third (46.5 against 46.6 on UAVDT, 56.2
+against 51.8 on VisDrone).
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.4cm,
+  xlabel={Detection interval $\tau$}, ylabel={HOTA (validation)},
+  xmin=0.8, xmax=6.2, ymin=40, ymax=64,
+  xtick={1,2,3,4,5,6},
+  grid=major, grid style={gray!25},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize}]
+\addplot[blue, mark=*, thick] coordinates {(1,60.6)(2,61.0)(3,59.9)(4,58.7)(5,57.4)(6,56.2)};
+\addlegendentry{VisDrone, predict}
+\addplot[blue, mark=o, dashed, thick] coordinates {(1,60.6)(2,55.2)(3,51.8)(4,47.7)(5,46.1)(6,42.8)};
+\addlegendentry{VisDrone, fuse}
+\addplot[red, mark=square*, thick] coordinates {(1,51.2)(2,50.2)(3,49.6)(4,48.6)(5,47.5)(6,46.5)};
+\addlegendentry{UAVDT, predict}
+\addplot[red, mark=square, dashed, thick] coordinates {(1,51.2)(2,48.4)(3,46.6)(4,44.4)(5,42.9)(6,41.6)};
+\addlegendentry{UAVDT, fuse}
+\end{axis}
+\end{tikzpicture}
+\caption{Validation HOTA against the detection interval for the base
+tracking-frame mode (fuse) and ours (predict), with the weak band at 0.4.
+At $\tau=1$ there are no tracking frames and the modes coincide.}
+\label{fig:tau}
+\end{figure}
+
+With tracks that no longer drift, a weak detection close to a predicted
+track became a more reliable continuation, and the lower limit of the weak
+pool was re-tuned from 0.4 to 0.1, the value of~\cite{zhang2022bytetrack}.
+This gives the last row of Table~\ref{tab:steps}.
+
+\subsection{Held-Out Test Results}
+
+\begin{table*}[t]
+\caption{Test results. Rows above the line are copied from the tables
+of~\cite{she2026jmdst} and were obtained on that paper's unpublished split;
+our rows are on our own held-out split. The comparison is therefore
+indicative. FPS: ours on an RTX 4070 Laptop GPU, theirs on an RTX 3070. Best
+value per column in bold.}
+\label{tab:test}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}lcccccccccccccccc@{}}
+\toprule
+ & \multicolumn{8}{c}{UAVDT} & \multicolumn{8}{c}{VisDrone2019}\\
+\cmidrule(lr){2-9}\cmidrule(l){10-17}
+Method & HOTA & DetA & AssA & MOTA & MOTP & IDF1 & IDs & FPS & HOTA & DetA & AssA & MOTA & MOTP & IDF1 & IDs & FPS\\
+\midrule
+SORT~\cite{bewley2016sort} & 37.0 & 29.2 & 47.6 & 30.2 & 75.7 & 46.9 & 161 & 25.9 & 38.4 & 33.2 & 45.2 & 36.1 & 76.2 & 47.2 & 944 & 16.8\\
+DeepSORT~\cite{wojke2017deepsort} & 38.4 & 31.3 & 47.7 & 31.4 & 75.6 & 48.3 & 200 & 15.8 & 38.7 & 34.3 & 44.3 & 36.3 & 75.8 & 47.9 & 905 & 12.2\\
+ByteTrack~\cite{zhang2022bytetrack} & 39.2 & 31.6 & 49.2 & 32.0 & 74.9 & 49.8 & 165 & 22.9 & 41.5 & 34.9 & 50.2 & 39.0 & 75.6 & 53.6 & 457 & 16.9\\
+DiffusionTrack~\cite{luo2024diffusiontrack} & 46.5 & 40.7 & 53.5 & 46.9 & 75.3 & 62.3 & 129 & 9.6 & 43.2 & 37.9 & 50.1 & 40.5 & 75.3 & 55.0 & 652 & 13.2\\
+QDTrack~\cite{pang2021qdtrack} & \best{62.9} & \best{59.2} & 67.0 & \best{69.7} & \best{81.5} & 76.5 & 179 & 13.0 & 49.0 & 41.0 & 58.9 & 49.5 & 77.2 & 66.0 & 161 & 11.3\\
+JMDST~\cite{she2026jmdst} & 60.1 & 59.0 & 61.3 & 67.3 & 81.2 & 73.5 & 170 & 26.6 & 46.4 & 38.0 & 56.9 & 44.9 & 76.5 & 62.4 & 178 & 18.6\\
+\midrule
+Ours, August configuration & 47.8 & 48.7 & 47.1 & 55.4 & 77.5 & 59.7 & 637 & 62.9 & 49.3 & 40.4 & 60.6 & 44.6 & 78.6 & 59.7 & 317 & 31.8\\
+Ours, final & 61.4 & 55.5 & \best{68.2} & 66.8 & 79.1 & \best{80.3} & \best{42} & \best{66.1} & \best{54.7} & \best{44.5} & \best{67.7} & \best{51.5} & \best{78.7} & \best{68.3} & \best{59} & \best{33.5}\\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The final configuration was run once on the test split
+(Table~\ref{tab:test}). Against our August configuration HOTA rises by 13.6
+on UAVDT and 5.4 on VisDrone, and identity switches fall from 637 to 42 and
+from 317 to 59. MOTA and IDF1 improve on every UAVDT test sequence. The gain
+on UAVDT is much larger on the test split than on validation (3.5), because
+the validation sequences had few identity switches to remove (60) and the
+test sequences many.
+
+Results vary strongly between sequences. On UAVDT, per-sequence MOTA ranges
+from 85.5 to 20.4, and on VisDrone from 74.1 to 14.9. A single aggregate
+number hides this spread, and it is the reason we do not read small
+differences between configurations as meaningful.
+
+Table~\ref{tab:test} also repeats the figures that~\cite{she2026jmdst}
+reports for itself and five other trackers. With the caveat stated in the
+caption, on VisDrone our system is above all of them on every metric. On
+UAVDT it is above the published JMDST figures on HOTA, AssA, IDF1 and
+identity switches and slightly below on MOTA, DetA and MOTP; QDTrack remains
+ahead on HOTA and MOTA. The lower DetA on UAVDT is consistent with the
+labelling effect described in Section~\ref{sec:setup}.
+
+Fig.~\ref{fig:qual} shows output frames from both datasets.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{qualitative_uavdt.jpg}\\[2pt]
+\includegraphics[width=\columnwidth]{qualitative_visdrone.jpg}
+\caption{Output of the final system on a UAVDT sequence (top) and a
+VisDrone sequence (bottom). Each box carries a track identity.}
+\label{fig:qual}
+\end{figure}
+
+\subsection{Changes That Did Not Help}
+\label{sec:res-negative}
+
+\emph{NSA on tracking frames.} Applying~\eqref{eq:nsa} on tracking frames
+with FELNet's confidence lowered HOTA by 1.6 on UAVDT and 1.7 on VisDrone.
+FELNet's
+confidence says whether an anchor covers a target, not how accurate the box
+is, so it is the wrong quantity to scale the measurement noise with.
+
+\emph{Affine camera model.} Replacing the Euclidean alignment by an affine
+one changed HOTA by $-0.3$ on UAVDT and $+0.2$ on VisDrone and was slower.
+
+\emph{Choosing detection frames from on-board signals.} We asked whether
+signals the tracker already has (estimated camera motion, FELNet
+confidences, the number of recently missed tracks) could tell when a
+detection is worth requesting. Compared with an oracle that knows afterwards
+which frames benefited most, the best signal reached an area under the ROC
+curve of 0.60 within a sequence. With our detector, detecting as often as
+possible was simply best, and no content-based schedule was adopted.
+
+\subsection{Deployment}
+\label{sec:res-deploy}
+
+The first deployment experiments were made with the August tracker
+configuration; Tables~\ref{tab:place} and~\ref{tab:fec} use it throughout.
+
+\subsubsection{Placement and network cost}
+
+\begin{table}[t]
+\caption{Real-time HOTA (UAVDT / VisDrone, validation, August tracker
+configuration, synchronous)}
+\label{tab:place}
+\centering
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+UAV compute & Detector on ground & Detector on board\\
+\midrule
+GPU & 39.7 / 33.0 & \best{42.5 / 40.8}\\
+4 CPU cores & \best{37.5 / 30.8} & 20.4 / 18.9\\
+1 CPU core & 32.3 / 14.2 & not run\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Link condition, 4-core UAV, detector on ground}}\\
+\midrule
+Base link & \multicolumn{2}{c}{37.5 / 30.8}\\
+20\,Mbit/s uplink & \multicolumn{2}{c}{35.6 / 12.8}\\
+0.5\% packet loss & \multicolumn{2}{c}{26.7 / 10.1}\\
+50\,ms one-way delay & \multicolumn{2}{c}{25.6 / 0.5}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:place} shows three things. A UAV without a graphics card
+gains greatly from offloading: on four cores, 37.5 against 20.4 HOTA on
+UAVDT. A UAV with one did better running the detector itself. And the
+network costs more than the computer: half a percent of packet loss removes
+more accuracy than replacing the graphics card by four cores. VisDrone is
+hit harder than UAVDT throughout because its frames are about twice as
+large, so they take longer to send and are more likely to lose a datagram.
+Each lost or late reply also stalls the edge for the whole 150\,ms deadline,
+during which the camera delivers four or five more frames.
+
+Even an ideal real-time system pays a price. Reporting each result one
+frame late, which is the best the streaming rule allows, lowers offline
+HOTA on UAVDT from 45.8 to 43.8 before any limit on compute or network is
+applied.
+
+\subsubsection{Forward error correction}
+
+\begin{table}[t]
+\caption{Effect of 10\% Reed--Solomon parity in real time (UAVDT validation,
+4-core UAV, August tracker configuration)}
+\label{tab:fec}
+\centering
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+ & \multicolumn{2}{c}{HOTA} & \multicolumn{2}{c}{Replies on time}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Loss, each way & none & FEC & none & FEC\\
+\midrule
+0 & 36.3 & 36.0 & 100\% & 100\%\\
+0.5\% random & 25.1 & \best{36.6} & 71\% & 100\%\\
+2\% random & 8.2 & \best{36.6} & 19\% & 100\%\\
+5\% random & 2.6 & \best{35.5} & 1\% & 98\%\\
+Bursty (3.85\% mean) & 15.3 & \best{31.5} & 42\% & 84\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:fec} gives the effect of the code of Section~\ref{sec:fec}.
+Without it, the share of replies that arrive on time follows
+\eqref{eq:survival} closely: 71\% measured at 0.5\% loss against 69\%
+predicted for 75 datagrams. With 10\% parity, random loss of up to 5\%
+leaves accuracy within one point of the loss-free value. On a clean link the
+code costs 0.3 HOTA and about 5\,ms of round-trip time. Bursty loss
+(Gilbert--Elliott with $g=1\%$, $r_b=25\%$: mean burst four datagrams) is
+harder, because a burst can remove more datagrams than the parity covers;
+20\% parity raises HOTA there to 33.9 and on-time replies to 93\%.
+
+\subsubsection{Asynchronous detection}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=5.4cm,
+  xlabel={One-way link delay (ms)}, ylabel={Real-time HOTA (validation)},
+  xmin=0, xmax=110, ymin=-2, ymax=50,
+  xtick={10,50,100},
+  grid=major, grid style={gray!25},
+  legend style={font=\scriptsize, at={(0.5,1.03)}, anchor=south, legend columns=2},
+  tick label style={font=\footnotesize}, label style={font=\footnotesize}]
+\addplot[red, mark=square*, thick] coordinates {(10,45.9)(50,41.3)(100,34.1)};
+\addlegendentry{UAVDT, asynchronous}
+\addplot[red, mark=square, dashed, thick] coordinates {(10,39.5)(50,28.1)(100,0.0)};
+\addlegendentry{UAVDT, waiting}
+\addplot[blue, mark=*, thick] coordinates {(10,44.7)(50,39.1)(100,31.5)};
+\addlegendentry{VisDrone, asynchronous}
+\addplot[blue, mark=o, dashed, thick] coordinates {(10,33.9)(50,1.0)(100,0.0)};
+\addlegendentry{VisDrone, waiting}
+\end{axis}
+\end{tikzpicture}
+\caption{Real-time HOTA against link delay for a UAV with a GPU. Waiting:
+synchronous detection with the August tracker configuration. Asynchronous:
+the scheme of Section~\ref{sec:async} with the final configuration.}
+\label{fig:async}
+\end{figure}
+
+\begin{table}[t]
+\caption{Real-time HOTA (UAVDT / VisDrone, validation). Sync.: synchronous,
+August tracker. Async.: asynchronous, final tracker.}
+\label{tab:async}
+\centering
+\small
+\begin{tabular}{@{}llcc@{}}
+\toprule
+UAV & Delay & Sync. & Async.\\
+\midrule
+\multirow{3}{*}{GPU} & 10\,ms & 39.5 / 33.9 & \best{45.9 / 44.7}\\
+ & 50\,ms & 28.1 / 1.0 & \best{41.3 / 39.1}\\
+ & 100\,ms & 0.0 / 0.0 & \best{34.1 / 31.5}\\
+\midrule
+\multirow{3}{*}{4 CPU cores} & 10\,ms & 36.9 / 30.7 & \best{41.1 / 35.2}\\
+ & 50\,ms & 24.9 / 1.3 & \best{37.0 / 28.1}\\
+ & 100\,ms & 0.0 / 0.0 & \best{30.7 / 22.3}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Fig.~\ref{fig:async} and Table~\ref{tab:async} compare the waiting design
+with asynchronous detection (requests issued as soon as the previous reply
+returns, coast replay, timing rules from the measured gap). The waiting
+design collapses when the round trip approaches the deadline: at 100\,ms
+each way no reply is ever in time and nothing is tracked. The asynchronous
+design degrades gradually and still reaches 34.1 and 31.5 HOTA at 100\,ms.
+
+The two columns differ in the tracker configuration as well as in the
+detection scheme. On the GPU UAV at 10\,ms we measured the three
+combinations separately: waiting with the August tracker 39.5 / 33.9,
+waiting with the final tracker 42.6 / 39.4, asynchronous with the final
+tracker 45.9 / 44.7. Asynchronous detection itself therefore contributes
+about 3.3 and 5.3 HOTA there.
+
+Adapting the timing rules was essential. In our first version, which kept
+the rules of the request interval, asynchronous detection was worse than
+waiting on a fast link (37.0 / 28.7 against 39.7 / 34.4 on the GPU UAV, with
+the August tracker). Tracks fell outside the matching window during the
+round trip and returned under new identities. Coast replay scored slightly
+higher than full replay in real time, and is cheaper.
+
+The best asynchronous result on a GPU UAV (45.9 / 44.7) is above the
+on-board result of Table~\ref{tab:place} (42.5 / 40.8). The on-board run
+used the August tracker and was not repeated with the final one, so this is
+not a like-for-like comparison, and we do not conclude from it that
+offloading beats on-board detection when a graphics card is available.

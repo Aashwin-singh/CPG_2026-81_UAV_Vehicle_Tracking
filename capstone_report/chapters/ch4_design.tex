@@ -1,0 +1,247 @@
+\chapter{DESIGN SPECIFICATIONS}
+\label{ch:design}
+
+\section{System Architecture}
+
+The system has three layers (Fig.~\ref{fig:arch}). The \emph{data layer}
+turns the two datasets into one annotation format and into training sets. The
+\emph{model layer} holds the two trained networks, the detector and FELNet.
+The \emph{tracking layer} is the loop that reads frames, calls the models and
+maintains the tracks. Evaluation and the deployment simulation sit beside the
+tracking layer and use it unchanged.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=10mm,
+              inner sep=3pt, text width=30mm},
+  wide/.style={draw, rounded corners=1pt, align=center, minimum height=10mm,
+              inner sep=3pt, text width=100mm},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[wide] (data) at (0,0) {\textbf{Data layer}: VisDrone2019-MOT and UAVDT $\rightarrow$ converters $\rightarrow$ unified format $\rightarrow$ training sets};
+  \node[blk] (yolo) at (-3.5,-1.7) {\textbf{Detector}\\YOLOv11m};
+  \node[blk] (fel)  at (0,-1.7)    {\textbf{FELNet}\\crop network};
+  \node[blk] (cmc)  at (3.5,-1.7)  {\textbf{Camera-motion}\\compensation (ECC)};
+  \node[wide] (trk) at (0,-3.5) {\textbf{Tracking layer}: scheduler, detection branch, tracking branch, Kalman filter, matching, track life cycle};
+  \node[blk] (eval) at (-3.5,-5.3) {\textbf{Evaluation}\\MOTA, IDF1, HOTA,\\official protocols};
+  \node[blk] (demo) at (0,-5.3)    {\textbf{Demonstration}\\live view, comparison};
+  \node[blk] (sim)  at (3.5,-5.3)  {\textbf{Deployment}\\edge, link, ground};
+  \draw[arr] (data.south -| yolo) -- (yolo.north);
+  \draw[arr] (data.south -| fel) -- (fel.north);
+  \draw[arr] (yolo.south) -- (yolo.south |- trk.north);
+  \draw[arr] (fel.south) -- (fel.south |- trk.north);
+  \draw[arr] (cmc.south) -- (cmc.south |- trk.north);
+  \draw[arr] (trk.south -| eval) -- (eval.north);
+  \draw[arr] (trk.south -| demo) -- (demo.north);
+  \draw[arr] (trk.south -| sim) -- (sim.north);
+\end{tikzpicture}
+\caption{System architecture: block diagram.}
+\label{fig:arch}
+\end{figure}
+
+The central design decision is that the tracker does not know where its
+detections come from. It receives a \emph{detector} and a \emph{localiser} as
+two functions. A local YOLO model, a function that sends the frame to a
+ground station and waits, a function that returns recorded detections, and a
+function that returns at once and delivers the result later all fit the same
+slot. Because of this, the tracker tested offline is exactly the tracker that
+runs in the deployment simulation.
+
+Fig.~\ref{fig:pipeline} shows what happens to one frame.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=9mm,
+              inner sep=2pt, text width=44mm},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[blk] (cmc)   at (0,0)      {Camera-motion compensation\\(every frame)};
+  \node[blk, text width=34mm] (sch) at (0,-1.5) {Frame index a\\multiple of $\tau$?};
+  \node[blk] (d1) at (-3.0,-3.3) {YOLOv11m detector};
+  \node[blk] (d2) at (-3.0,-4.6) {Kalman predict;\\IoU matching, weak-box round};
+  \node[blk] (d3) at (-3.0,-5.9) {Kalman update (NSA);\\create and delete tracks};
+  \node[blk] (t1) at (3.0,-3.3)  {Kalman predict};
+  \node[blk] (t2) at (3.0,-4.6)  {FELNet on $64{\times}64$ crops:\\presence check};
+  \node[blk] (t3) at (3.0,-5.9)  {Keep the predicted box};
+  \node[blk] (out) at (0,-7.5)    {Confirmed tracks:\\identity, box and class};
+  \draw[arr] (cmc) -- (sch);
+  \draw[arr] (sch.west) -| node[pos=0.25, above] {yes} (d1.north);
+  \draw[arr] (sch.east) -| node[pos=0.25, above] {no} (t1.north);
+  \draw[arr] (d1) -- (d2);
+  \draw[arr] (d2) -- (d3);
+  \draw[arr] (t1) -- (t2);
+  \draw[arr] (t2) -- (t3);
+  \draw[arr] (d3.south) |- (out.west);
+  \draw[arr] (t3.south) |- (out.east);
+  \node[font=\scriptsize\itshape] at (-3.0,-2.55) {detection branch, 1 frame in 3};
+  \node[font=\scriptsize\itshape] at (3.0,-2.55)  {tracking branch, 2 frames in 3};
+\end{tikzpicture}
+\caption{Processing of one frame, for a detection interval of $\tau=3$.}
+\label{fig:pipeline}
+\end{figure}
+
+Every frame first passes through camera-motion compensation. Frames whose
+index is a multiple of the detection interval $\tau$ then take the detection
+branch: the detector runs and its boxes are matched to the existing tracks.
+All other frames take the tracking branch: no detector runs, each track is
+moved by its motion model, and FELNet checks whether the target is still
+there. The structure of the two branches, the track life cycle and the
+thresholds marked ``base'' in Table~\ref{tab:settings} come from
+JMDST~\cite{she2026jmdst}. The remaining parts are our choices, each adopted
+after a measurement reported in Chapter~\ref{ch:impl}.
+
+\begin{table}[htbp]
+\caption{Settings of the system and where each comes from}
+\label{tab:settings}
+\centering\tabfont
+\begin{tabular}{@{}p{2.3in}p{1.7in}p{1.2in}@{}}
+\toprule
+Setting & Value & Source\\
+\midrule
+Detection interval $\tau$ & 3 & base framework\\
+Detector confidence threshold & 0.55 & base, confirmed by sweep\\
+Non-maximum suppression IoU & 0.2 & base framework\\
+Confirmation of a track & $\tau+1=4$ frames & base framework\\
+Deletion of a confirmed track & 100 misses & base framework\\
+Border distance $d$ & 5 pixels & base framework\\
+$c_1$, $i_1$, $i_2$ & 0.9, 0.1, 0.1 & base framework\\
+Crop size, embedding size & $64\times64$, 16 & base framework\\
+Kalman noise weights & 1/20, 1/160 & DeepSORT~\cite{wojke2017deepsort}\\
+IoU matching limit & $\iou\ge0.3$ & DeepSORT~\cite{wojke2017deepsort}\\
+Detector model & YOLOv11m & ours\\
+Detector learning rate & 0.0025 & ours\\
+Detector input size & 960 pixels (first version: 640) & ours\\
+Matching & IoU only & ours\\
+Weak-detection round & 0.1 to 0.55, $\iou\ge0.5$ & ours, after ByteTrack\\
+Confidence-weighted update & on detection frames & ours, after StrongSORT\\
+Camera-motion compensation & ECC, Euclidean model & ours, after StrongSORT\\
+Box on tracking frames & motion prediction & ours\\
+Class of a track & confidence-weighted vote & ours\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Design Level Diagrams}
+
+\subsection{Life cycle of a track}
+
+Fig.~\ref{fig:states} is the state diagram of a track. A detection that
+matches no track starts a \emph{tentative} track. A tentative track that goes
+unmatched once is deleted at once; this is what keeps single false detections
+from becoming tracks. After $N=\tau+1=4$ frames of presence, counting frames
+of both branches, the track becomes \emph{confirmed} and is reported. A
+confirmed track survives up to 100 frames without a match, so a vehicle that
+passes behind a bridge keeps its identity.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  st/.style={draw, rounded corners=6pt, align=center, minimum height=10mm,
+             inner sep=4pt, text width=24mm},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[st] (new) at (0,0)    {unmatched\\strong detection};
+  \node[st] (ten) at (4.2,0)  {\textbf{Tentative}};
+  \node[st] (con) at (8.4,0)  {\textbf{Confirmed}\\(reported)};
+  \node[st] (del) at (6.3,-2.6) {\textbf{Deleted}};
+  \draw[arr] (new) -- node[above] {create} (ten);
+  \draw[arr] (ten) -- node[above] {present 4 frames} (con);
+  \draw[arr] (ten.south) |- node[pos=0.25, left] {one miss} (del.west);
+  \draw[arr] (con.south) |- node[pos=0.25, right] {100 misses} (del.east);
+\end{tikzpicture}
+\caption{State diagram of a track.}
+\label{fig:states}
+\end{figure}
+
+\subsection{Modules and their relations}
+
+Table~\ref{tab:modules} lists the packages of the code and what each is
+responsible for. The dependencies run one way: the pipeline uses the models
+and the tracking core; the tracking core uses neither the models nor the
+data layer, so it is tested on synthetic boxes without loading a network.
+
+\begin{table}[htbp]
+\caption{Code modules}
+\label{tab:modules}
+\centering\tabfont
+\begin{tabular}{|p{1.35in}|p{3.85in}|}
+\hline
+\textbf{Package} & \textbf{Responsibility}\\ \hline
+\texttt{jmdst/data} & Annotation schema, converters for both datasets, crop geometry, training-episode sampler, export to the detector's format.\\ \hline
+\texttt{jmdst/models} & FELNet: backbone, three heads, anchor selection and box decoding.\\ \hline
+\texttt{jmdst/training} & FELNet losses and training loop.\\ \hline
+\texttt{jmdst/tracking} & Kalman filter, matching, track and tracker classes, camera-motion compensation.\\ \hline
+\texttt{jmdst/pipeline} & The dual-branch loop, the detection schedule, the model wrappers, asynchronous detection, shared command-line options.\\ \hline
+\texttt{jmdst/eval} & Loading of results and ground truth, CLEAR MOT and IDF1, HOTA, the official UAVDT and VisDrone rules.\\ \hline
+\texttt{jmdst/net}, \texttt{jmdst/sim} & Datagram framing, Reed--Solomon code, link model, edge and ground nodes, compute limits, real-time scoring.\\ \hline
+\texttt{scripts} & Command-line tools: data preparation, training, running, evaluation, sweeps, simulation, demonstration.\\ \hline
+\texttt{tests} & 339 automated tests.\\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Deployment view}
+
+Fig.~\ref{fig:split} shows the split deployment. The detector is the heaviest
+component and is needed on one frame in three; everything else is light. The
+whole tracker therefore runs on the UAV (the \emph{edge}) and only the
+detector on the \emph{ground}. Tracking frames never leave the aircraft. The
+three boxes are separate processes that exchange UDP datagrams and read one
+clock; the camera is a fourth process that publishes a frame every 1/30\,s
+whether or not the edge is ready.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=13mm,
+              inner sep=3pt},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[blk, text width=16mm] (cam) at (-4.9,0) {Camera\\30 fps};
+  \node[blk, text width=34mm] (edge) at (-1.5,0) {\textbf{Edge (UAV)}\\motion compensation, Kalman, FELNet, matching};
+  \node[blk, text width=17mm] (link) at (2.0,0) {\textbf{Link}\\emulator};
+  \node[blk, text width=19mm] (gnd) at (4.9,0) {\textbf{Ground}\\YOLOv11m};
+  \draw[arr] (cam) -- (edge);
+  \draw[arr] ([yshift=2.5mm]edge.east) -- ([yshift=2.5mm]link.west);
+  \draw[arr] ([yshift=2.5mm]link.east) -- ([yshift=2.5mm]gnd.west);
+  \draw[arr] ([yshift=-2.5mm]gnd.west) -- ([yshift=-2.5mm]link.east);
+  \draw[arr] ([yshift=-2.5mm]link.west) -- ([yshift=-2.5mm]edge.east);
+  \node[font=\scriptsize, align=center] at (2.0,1.25) {detection frames: JPEG, UDP, parity packets};
+  \node[font=\scriptsize, align=center] at (2.0,-1.25) {boxes, confidences};
+  \node[font=\scriptsize, align=center] at (2.0,-1.7) {delay, jitter, rate, buffer, loss};
+\end{tikzpicture}
+\caption{Deployment diagram of the split system.}
+\label{fig:split}
+\end{figure}
+
+\section{User Interface Diagrams}
+
+The system is operated from the command line; its one graphical surface is
+the demonstration. Fig.~\ref{fig:menu} shows the flow of the demonstration
+menu. One key runs one step, and every step returns to the menu.
+Screenshots of the tracker view and of the comparison view are given in
+Section~\ref{sec:screens}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=9mm,
+              inner sep=3pt, text width=36mm},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[blk, text width=46mm] (menu) at (0,0) {\textbf{Menu} (\texttt{final\_demo.bat})\\one key per step};
+  \node[blk] (a) at (-5.2,-2.0) {0 to 2: checks\\preflight, tests, link calibration};
+  \node[blk] (b) at (0,-2.0)    {3 to 5: tracker\\live view on two clips, side-by-side comparison};
+  \node[blk] (c) at (5.2,-2.0)  {6 to 8: deployment\\loss with and without FEC, delay waiting and asynchronous};
+  \node[blk] (d) at (0,-4.2)    {F: fallback videos\\R: re-render, Q: quit};
+  \draw[arr] (menu.south) -- ++(0,-0.35) -| (a.north);
+  \draw[arr] (menu.south) -- (b.north);
+  \draw[arr] (menu.south) -- ++(0,-0.35) -| (c.north);
+  \draw[arr] (b.south) -- (d.north);
+\end{tikzpicture}
+\caption{Flow of the demonstration menu.}
+\label{fig:menu}
+\end{figure}
+
+In the tracker view each confirmed vehicle is drawn with a coloured box, its
+identity number and a short trail of its recent positions. A panel in the
+corner gives the frame number, whether the frame was a detection frame or a
+tracking frame, the number of tracks and identities so far, and the
+processing speed. The space bar pauses, \texttt{N} steps one frame,
+\texttt{S} slows the video down and \texttt{Q} quits.

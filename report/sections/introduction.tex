@@ -1,0 +1,77 @@
+\section{Introduction}
+\label{sec:intro}
+
+Small unmanned aerial vehicles are now a common way to watch roads. A drone
+above a junction can see every lane at once, and its video can be used to
+count vehicles, measure speeds and spot incidents. All of these uses need the
+same first step: find each vehicle in each frame, and keep the same identity
+on it from one frame to the next. This is the multi-object tracking (MOT)
+problem~\cite{luo2021motreview}.
+
+Aerial video makes the problem harder than it is from a fixed roadside
+camera. Seen from 50 to 100\,m, a car may be 20 pixels wide. The camera turns
+and shakes with the aircraft, so a parked car can move across the image
+faster than a driving one. And a drone cannot carry a desktop graphics card,
+so the computer that must do the work is small.
+
+Most trackers follow the tracking-by-detection
+pattern~\cite{bewley2016sort,wojke2017deepsort,zhang2022bytetrack}: a
+detector finds the objects in every frame, and a second step links the
+detections over time. The detector is by far the most expensive part, and it
+runs on every frame. She \emph{et al.}~\cite{she2026jmdst} proposed a
+different division of work, which they call JMDST. The detector runs only on
+every $\tau$-th frame. On the frames in between, a Kalman filter predicts
+where each target should be, and a small network that sees only a
+$64\times64$ crop around that position refines the box. With $\tau=3$, two
+frames in three never reach the detector.
+
+This paper describes a system built on that framework. We implemented the
+framework ourselves from its published description, measured it on two
+public UAV datasets, and then changed it wherever a measurement showed that
+a change was better. We kept a simple rule throughout: one change at a time,
+compared against the same system without it, on validation data only. The
+test data was used once, after the configuration was frozen.
+
+Two findings shaped the final system. First, the appearance features that
+the framework uses to match detections to tracks made matching worse on our
+data; plain overlap between boxes was more reliable. Second, on the frames
+without a detector, the box produced by the crop network was less accurate
+than the Kalman prediction it was meant to refine. Feeding it into the
+motion state disturbed the velocity estimate, and tracks then lost their
+targets at the next detection frame. Using the prediction itself raised HOTA
+on our test split from 47.8 to 61.4 on UAVDT and from 49.3 to 54.7 on
+VisDrone, and cut identity switches from 637 to 42 and from 317 to 59.
+
+The second half of the paper asks a practical question that the base
+framework does not address: where should the detector run? On a real UAV it
+could run on board, or on a ground station that receives frames over a radio
+link. We built a simulation of the second option with a real-time camera, a
+compute-limited UAV process, a calibrated link emulator and a ground
+process, and used it to measure what the network costs and how to reduce
+that cost.
+
+Our contributions are:
+\begin{itemize}
+  \item an independent implementation of the periodic-detection framework of
+  \cite{she2026jmdst}, with 251 automated tests, and a step-by-step
+  measurement of six changes to it on UAVDT and VisDrone2019;
+  \item the finding that, between detection frames, a camera-compensated
+  Kalman prediction is a better position estimate than the crop network's
+  box, with an ablation that separates its two effects;
+  \item an edge--ground deployment simulation with real UDP traffic, a
+  netem-equivalent link model, compute limits on the UAV side and
+  streaming-perception scoring;
+  \item packet-level forward error correction for the detection link, and an
+  asynchronous detection scheme with rewind and replay in which the
+  tracker's timing rules follow the measured gap between detections.
+\end{itemize}
+
+We also report what did not work, because those results constrain future
+designs: appearance matching, re-balancing the crop network's loss, and
+choosing detection frames from cheap on-board signals.
+
+Section~\ref{sec:related} reviews related work. Section~\ref{sec:method}
+describes the tracker and Section~\ref{sec:deploy} the deployment
+simulation. Sections~\ref{sec:setup} and~\ref{sec:results} give the
+experimental setup and results. Section~\ref{sec:discussion} discusses
+limitations and concludes.

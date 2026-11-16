@@ -1,0 +1,30 @@
+\begin{abstract}
+Tracking many vehicles in video from an unmanned aerial vehicle (UAV) is hard
+for three reasons: the vehicles are small, the camera moves, and the on-board
+computer is weak. We present a tracking system built on the JMDST framework,
+which runs a detector only on every third frame and follows the targets
+cheaply on the frames in between. Starting from our own implementation of
+that framework, we changed it one step at a time and measured every step. The
+changes that helped were a better-trained YOLOv11m detector, matching by box
+overlap in place of appearance features, a confidence-weighted Kalman update,
+camera-motion compensation, a second matching round for weak detections, and
+using the motion prediction, not the output of the crop network, as the
+target position on the in-between frames. The last change alone removed most
+identity switches. On our held-out test split the system reaches a HOTA of
+61.4 on UAVDT and 54.7 on VisDrone2019 at 66 and 33 frames per second on a
+laptop GPU. We then study deployment. The tracker runs on a simulated UAV
+computer, the detector on a ground station, and the two are joined by an
+emulated radio link with delay, limited bandwidth and packet loss. Without
+protection, 0.5\% packet loss removes about a third of the detection frames.
+A Reed--Solomon erasure code with 10\% overhead makes random loss of up to
+5\% almost harmless. An asynchronous design, in which the UAV keeps tracking
+while a detection is in transit and then rewinds and replays, keeps the
+system working at 100\,ms of one-way delay, where the waiting design fails
+completely. Our splits are not the official benchmark splits, so comparisons
+with published numbers are indicative only.
+\end{abstract}
+
+\begin{IEEEkeywords}
+multi-object tracking, unmanned aerial vehicle, vehicle tracking, Kalman
+filter, edge computing, forward error correction
+\end{IEEEkeywords}

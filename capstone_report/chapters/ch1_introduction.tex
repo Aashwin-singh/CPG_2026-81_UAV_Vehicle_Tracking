@@ -1,0 +1,391 @@
+\chapter{INTRODUCTION}
+\label{ch:intro}
+
+\section{Project Overview}
+
+Small unmanned aerial vehicles (UAVs) are now a common way to watch roads. A
+drone above a junction can see every lane at once, and its video can be used
+to count vehicles, measure speeds and spot incidents. All of these uses need
+the same first step: find each vehicle in each frame, and keep the same
+identity on it from one frame to the next. This is the multi-object tracking
+(MOT) problem~\cite{luo2021motreview}.
+
+Aerial video makes the problem harder than it is from a fixed roadside
+camera. Seen from 50 to 100\,m, a car may be 20 pixels wide. The camera turns
+and shakes with the aircraft, so a parked car can move across the image
+faster than a driving one. And a drone cannot carry a desktop graphics card,
+so the computer that must do the work is small.
+
+Most trackers follow the tracking-by-detection
+pattern~\cite{bewley2016sort,wojke2017deepsort,zhang2022bytetrack}: a
+detector finds the objects in every frame, and a second step links the
+detections over time. The detector is by far the most expensive part, and it
+runs on every frame. She \emph{et al.}~\cite{she2026jmdst} proposed a
+different division of work, which they call JMDST. The detector runs only on
+every $\tau$-th frame. On the frames in between, a Kalman filter predicts
+where each target should be, and a small network that sees only a
+$64\times64$ crop around that position refines the box. With $\tau=3$, two
+frames in three never reach the detector.
+
+This project is a UAV vehicle-tracking system built on that framework. We
+implemented the framework ourselves from its published description, measured
+it on two public UAV datasets, and then changed it wherever a measurement
+showed that a change was better. We kept one rule throughout: one change at a
+time, compared against the same system without it, on validation data only.
+Test data was used once, after the configuration had been frozen.
+
+The work has three parts, shown in Fig.~\ref{fig:overview}.
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt, topsep=2pt]
+  \item \textbf{The tracker.} A detector (YOLOv11m), a small crop network
+  (FELNet), a Kalman motion model, camera-motion compensation and a matching
+  stage, combined in a loop that detects on one frame in three.
+  \item \textbf{The evaluation.} Measurement on UAVDT and VisDrone2019, first
+  on our own splits and then on the official benchmark splits with the
+  official scoring rules, using an evaluator that we checked against
+  published numbers and against the reference tool.
+  \item \textbf{The deployment study.} A simulation in which the tracker runs
+  on a compute-limited UAV process and the detector on a ground station,
+  joined by an emulated radio link, with two mechanisms that make the split
+  survive loss and delay.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize,
+  blk/.style={draw, rounded corners=1pt, align=center, minimum height=13mm,
+              inner sep=3pt, text width=38mm},
+  arr/.style={-{Stealth[length=2mm]}}]
+  \node[blk] (a) at (0,0)   {\textbf{1. Tracker}\\detector every third frame,\\motion model in between};
+  \node[blk] (b) at (4.7,0) {\textbf{2. Evaluation}\\UAVDT and VisDrone2019,\\official protocols};
+  \node[blk] (c) at (9.4,0) {\textbf{3. Deployment study}\\UAV, radio link, ground:\\loss and delay};
+  \draw[arr] (a) -- (b);
+  \draw[arr] (b) -- (c);
+\end{tikzpicture}
+\caption{The three parts of the project.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Technical terminology}
+
+The terms below are used throughout the report; the abbreviations are listed
+before this chapter.
+
+\begin{description}[leftmargin=1.2em, itemsep=1pt, topsep=2pt]
+  \item[Bounding box.] A rectangle around an object, stored as left, top,
+  width and height in pixels.
+  \item[Detection.] Finding the boxes of all objects in one frame.
+  \item[Tracking.] Giving each object the same identity number across
+  frames. One object's sequence of boxes is a \emph{track}.
+  \item[Identity switch.] The tracker gives an object a different identity
+  from the one it had before.
+  \item[IoU.] Intersection over union: the overlap of two boxes, from 0 to 1.
+  \item[Detection frame and tracking frame.] A frame on which the detector
+  runs, and a frame handled without it. The detection interval $\tau$ is the
+  number of frames from one detection frame to the next.
+  \item[Kalman filter.] A method that predicts where a moving object will be
+  next and corrects itself with measurements.
+  \item[Camera-motion compensation.] Estimating how the whole image moved
+  between two frames, and correcting the tracks for it.
+  \item[Edge and ground.] The computer on the UAV, and the stronger computer
+  of the ground station.
+  \item[Forward error correction.] Extra packets that let a receiver rebuild
+  lost ones without asking again.
+  \item[Validation and test split.] Data used to choose settings, and data
+  kept aside and used once to report the result.
+  \item[Ablation.] An experiment that switches one part off to measure what
+  it contributes.
+\end{description}
+
+\subsection{Problem statement}
+
+Given the video of a UAV flying over road traffic, report for every frame the
+position of every vehicle and an identity that stays the same for as long as
+the vehicle is in view, at a speed and cost that a small UAV computer, or a
+UAV computer helped by a ground station over an imperfect radio link, can
+afford.
+
+\subsection{Goal}
+
+To build, measure and document a multi-vehicle tracking system for UAV video
+that runs its detector on only a third of the frames, keeps identities stable
+on the frames in between, is evaluated under the official protocols of the
+two standard UAV benchmarks, and is shown to keep working when the detector is
+placed on a ground station behind a link with loss and delay.
+
+\subsection{Solution}
+
+The solution is a tracker in two branches. On a detection frame, YOLOv11m
+finds the vehicles and its boxes are matched to the existing tracks by
+overlap, in two rounds, the second one for low-confidence boxes. On a
+tracking frame no detector runs: every track is moved by a Kalman filter after
+the camera's own motion has been removed, and a small network checks whether
+the target is still there. The box reported on a tracking frame is the motion
+prediction itself. For deployment, the detector is moved to a ground station;
+the detection frames travel over UDP, protected by a Reed--Solomon erasure
+code, and the UAV does not wait for the reply but rewinds and replays its
+tracker state when the reply arrives.
+
+\section{Need Analysis}
+
+Road traffic is monitored today mainly by fixed cameras and by sensors set
+into the road. Both see one place. A UAV can be sent where it is needed: to
+an accident, a festival route, a stretch of highway under repair, or a town
+that has no camera network at all. Its video becomes useful only when it is
+turned into numbers, and every such number (flow, density, speed, lane
+changes, stopped vehicles) is computed from tracks, that is, from knowing
+which box in one frame is the same vehicle as which box in the next. Tracking
+is therefore the step on which the usefulness of aerial traffic video
+rests~\cite{luo2021motreview}.
+
+The two public benchmarks for this setting show how hard the step is. In
+VisDrone~\cite{zhu2021visdrone} and UAVDT~\cite{du2018uavdt} most vehicles are
+small, traffic is dense and the camera moves. On the official UAVDT test set
+the eight trackers evaluated by the benchmark's authors reach a MOTA of at
+most 43~\cite{du2018uavdt}; in our own measurement, three quarters of the
+ground-truth boxes of that test set are smaller than $32\times32$ pixels.
+
+The second need is cost. The strong trackers of the literature run a large
+detector on every frame~\cite{zhang2022bytetrack,du2023strongsort}. A UAV
+that carries its own computer has a few watts for it. The JMDST
+framework~\cite{she2026jmdst} addresses this by detecting on every third
+frame only, and the question of what the cheap in-between frames should do is
+exactly where an improvement pays twice, in accuracy and in speed.
+
+The third need is deployment. If the detector cannot run on board, it must run
+on the ground, and then every detection frame crosses a radio link that
+loses packets and adds delay. Work on offloading vision from mobile
+devices~\cite{chen2015glimpse,liu2019edgear} and on scoring real-time
+perception honestly~\cite{li2020streaming} shows that latency, and not only
+accuracy, decides whether such a system is usable. A tracker meant for a UAV
+should be measured under these conditions before anyone builds the aircraft
+around it.
+
+This project answers the three needs together: a tracker that is accurate on
+aerial video, cheap enough to detect on a third of the frames, and tested
+against the network it would have to live with.
+
+\section{Research Gaps}
+
+The literature survey of Chapter~\ref{ch:req} led to the following gaps, each
+of which this project addresses.
+
+\begin{enumerate}[leftmargin=*, itemsep=3pt, topsep=2pt]
+  \item \textbf{The frames between detections are under-studied.} Trackers
+  that detect on every
+  frame~\cite{bewley2016sort,wojke2017deepsort,zhang2022bytetrack} have no
+  such frames. JMDST~\cite{she2026jmdst} fills them with a crop network whose
+  box is fused into the motion state, but does not measure that choice
+  against the simpler one of keeping the motion prediction.
+  \item \textbf{Appearance features are assumed to help.}
+  DeepSORT~\cite{wojke2017deepsort}, FairMOT~\cite{zhang2021fairmot} and
+  JMDST~\cite{she2026jmdst} match by appearance first. Whether a feature
+  taken from a vehicle of a few hundred pixels separates one car from the
+  next in aerial video is rarely tested on its own.
+  \item \textbf{Published results are hard to compare.} The JMDST paper
+  states how many sequences it uses but not which
+  ones~\cite{she2026jmdst}, and the two benchmarks have different official
+  rules: UAVDT scores vehicles without their class~\cite{du2018uavdt}, while
+  the VisDrone toolkit scores each class separately~\cite{zhu2021visdrone}.
+  A result is only comparable if the splits, the ground-truth file and the
+  scoring rules are all the official ones.
+  \item \textbf{Deployment is left out of tracking papers.} Trackers are
+  measured as one program reading frames from
+  disk~\cite{zhang2022bytetrack,du2023strongsort,she2026jmdst}. What happens
+  when the camera does not wait, the on-board computer is small and the
+  detector is behind a radio link is not reported.
+  \item \textbf{Loss on the detection link is not protected.} Offloading
+  systems~\cite{chen2015glimpse,liu2019edgear} reduce what is sent, but a
+  detection frame cut into many datagrams is lost if any one of them is
+  lost, and erasure coding~\cite{reed1960codes,plank1997rs} is not applied to
+  this link in the tracking literature we surveyed.
+  \item \textbf{Periodic-detection trackers assume a fixed interval.} Their
+  rules for confirming and matching tracks contain the detection interval
+  $\tau$~\cite{she2026jmdst}. When the detector is remote, the real gap
+  between detections is the round trip, and the rules no longer fit. The
+  late-result replay of Glimpse~\cite{chen2015glimpse} was designed for a
+  single-object tracker without such rules.
+\end{enumerate}
+
+\section{Problem Definition and Scope}
+
+\textbf{Definition.} The input is a sequence of colour frames from a UAV
+camera. The output, for every frame, is a list of vehicles, each with a
+bounding box, an identity number and a vehicle class (car, van, truck or
+bus). The system must (i) keep identities stable, (ii) run the detector on
+one frame in three, and (iii) continue to work when the detector is on a
+ground station reached over a link with packet loss, limited rate and delay.
+
+\textbf{In scope.}
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item Tracking of vehicles (car, van, truck, bus) in the VisDrone2019-MOT
+  and UAVDT datasets.
+  \item Training of the detector and of the crop network, the tracker itself,
+  and its evaluation with MOTA, MOTP, IDF1 and HOTA under the official
+  benchmark protocols.
+  \item A software simulation of the split between a UAV and a ground
+  station, with an emulated link, forward error correction and asynchronous
+  detection.
+  \item A demonstration program, automated tests and documentation.
+\end{itemize}
+
+\textbf{Out of scope.}
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item Flying hardware: no aircraft, radio or embedded board was used. The
+  UAV computer and the link are simulated on one laptop.
+  \item Pedestrians and two-wheelers. The data and tooling for a fifth class
+  were prepared, but the reported system tracks vehicles only.
+  \item Traffic analytics built on the tracks (counting, speed estimation,
+  incident detection).
+\end{itemize}
+
+\section{Assumptions and Constraints}
+
+Table~\ref{tab:assumptions} lists the assumptions under which the system was
+designed and Table~\ref{tab:constraints} the constraints that shaped it.
+
+\begin{table}[htbp]
+\caption{Assumptions}
+\label{tab:assumptions}
+\centering\tabfont
+\begin{tabular}{|c|p{4.9in}|}
+\hline
+\textbf{S. No.} & \centering\textbf{Assumptions}\tabularnewline \hline
+1 & The camera looks down at roads from a UAV, and the objects of interest are road vehicles. The detector is trained on such views and is not expected to work on ground-level video.\\ \hline
+2 & Frames arrive in order at a fixed rate (30 frames per second in the real-time experiments). Between two consecutive frames a vehicle moves almost in a straight line, which is what the constant-velocity motion model relies on.\\ \hline
+3 & The motion of the camera between two consecutive frames is small enough to be described by a rotation and a shift of the image. When the alignment fails, the frame is processed without compensation.\\ \hline
+4 & For the split deployment, a two-way radio link exists between the UAV and the ground station. Its delay, rate and loss may be poor, but it is not absent for long periods.\\ \hline
+5 & The UAV computer and the ground computer read the same clock. In the simulation they are processes on one machine; on real hardware this would need clock synchronisation.\\ \hline
+6 & The annotations of the two public datasets are taken as correct. Known gaps in them (regions marked ``ignore'', vehicles that are not labelled) are handled by the official scoring rules and are stated with the results.\\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Constraints}
+\label{tab:constraints}
+\centering\tabfont
+\begin{tabular}{|c|p{4.9in}|}
+\hline
+\textbf{S. No.} & \centering\textbf{Constraints}\tabularnewline \hline
+1 & \textbf{Hardware.} All training and all experiments ran on one laptop with an NVIDIA RTX 4070 Laptop GPU with 8\,GB of memory. This limits the detector to the medium model (YOLOv11m) and the batch size to 8 at an input of 640 pixels and 4 at 960.\\ \hline
+2 & \textbf{Data.} Only public datasets were used. UAVDT labels three vehicle classes and has no official validation set; VisDrone's validation set has seven videos. Per-class results on validation data therefore rest on few videos.\\ \hline
+3 & \textbf{Evaluation discipline.} Settings may be chosen on validation data only, and a test set may be used once per frozen configuration. This limits how often the final numbers can be measured.\\ \hline
+4 & \textbf{Simulation.} The link is a software model and the UAV computer is a compute-limited process. Timing results hold for this laptop and must be measured on an idle machine; they are not predictions for a particular embedded board.\\ \hline
+5 & \textbf{Software.} The Mamba-based feature predictor of the base framework could not be built on our platform, so it is not part of the system.\\ \hline
+6 & \textbf{Time.} The work was done within the capstone schedule, alongside coursework, by a team of five.\\ \hline
+\end{tabular}
+\end{table}
+
+\section{Standards}
+
+The project follows these standards and widely used conventions.
+
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item \textbf{MOTChallenge result format} for tracker output (one text row
+  per box: frame, identity, left, top, width, height, confidence, class), so
+  that results can be read by standard tools.
+  \item \textbf{CLEAR MOT, IDF1 and HOTA} metric
+  definitions~\cite{bernardin2008clearmot,ristani2016idf1,luiten2021hota},
+  and the official evaluation rules of the UAVDT and VisDrone toolkits.
+  \item \textbf{ISO/IEC 10918-1 (JPEG)} for compressing the frames sent over
+  the link, and \textbf{RFC 768 (UDP)} over IPv4 for transport.
+  \item \textbf{IEEE 830} as the outline of the software requirements
+  specification in Chapter~\ref{ch:req}, and \textbf{IEEE 829} as the outline
+  of the test documentation in Chapter~\ref{ch:impl}.
+  \item \textbf{UML} notation for the design diagrams of
+  Chapter~\ref{ch:design}.
+  \item \textbf{PEP 8} for Python code style, and Git for version control.
+  \item \textbf{IEEE reference style} for citations and the reference list.
+\end{itemize}
+
+\section{Objectives}
+
+\begin{enumerate}[leftmargin=*, itemsep=2pt, topsep=2pt]
+  \item To implement a periodic-detection multi-vehicle tracker for UAV video
+  on the JMDST framework, with a trained detector and crop network, and to
+  measure it on UAVDT and VisDrone2019.
+  \item To improve its accuracy and the stability of its identities by
+  changes that are each measured on validation data, one at a time.
+  \item To evaluate the system under the official benchmark splits and
+  scoring rules, with an evaluator checked against published results.
+  \item To build a simulation of the deployment in which the tracker runs on
+  a UAV and the detector on a ground station, and to measure what the network
+  costs.
+  \item To design and measure mechanisms that keep the split system working
+  under packet loss and delay.
+  \item To deliver the system as tested, documented software with a
+  demonstration.
+\end{enumerate}
+
+\todo{confirm that this list matches the objectives approved by the mentor and
+the panel, and adjust the wording if needed}
+
+\section{Methodology Used}
+
+The project is experimental. Each idea was stated as a change to the system,
+switched on alone, and compared with the same system without it on validation
+data. A change was kept only if the measurement supported it; several were
+rejected and are reported in Chapter~\ref{ch:impl}. Code changes made for
+speed or structure had to leave the tracking output on the whole validation
+split byte-identical to a stored reference. The work proceeded in these
+stages:
+
+\begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item study of the base framework and of the tracking literature;
+  \item data preparation: one common annotation format for both datasets;
+  \item training of the detector and of FELNet;
+  \item implementation of the tracker and of the evaluation;
+  \item improvement by measured changes, and a first held-out test;
+  \item the deployment simulation, forward error correction and asynchronous
+  detection;
+  \item the move to the official splits and scoring rules, with retraining
+  and renewed tuning;
+  \item demonstration, documentation and this report.
+\end{enumerate}
+
+The methodology is described in full in Chapter~\ref{ch:method}.
+
+\section{Project Outcomes and Deliverables}
+
+\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
+  \item A working tracker for UAV video: source code, trained detector and
+  FELNet weights, and one fixed configuration for both datasets.
+  \item Measured results on UAVDT and VisDrone2019, with ablations for every
+  component, under the official benchmark protocols.
+  \item An evaluation tool set: the official UAVDT and VisDrone scoring rules
+  in Python, checked against the published UAVDT baseline table and against
+  TrackEval.
+  \item A deployment simulation with a calibrated link emulator, forward
+  error correction and asynchronous detection, and its measured results.
+  \item 339 automated tests.
+  \item A demonstration program with a one-key menu, a study guide for the
+  team, a presentation, a poster and this report.
+\end{itemize}
+
+\section{Novelty of Work}
+
+\begin{itemize}[leftmargin=*, itemsep=2pt, topsep=2pt]
+  \item \textbf{Predicted box on tracking frames.} We show that between
+  detection frames a camera-compensated Kalman prediction is a better
+  position estimate than the crop network's box, and that fusing that box
+  into the motion state is what causes most identity switches. An ablation
+  separates the two effects, and the result holds on two datasets, on two
+  sets of splits and under two scoring protocols.
+  \item \textbf{A tested set of changes to the base framework.} Overlap
+  matching in place of appearance matching, a confidence-weighted update,
+  camera-motion compensation and a weak-detection round are each measured on
+  their own; the negative results are reported as well.
+  \item \textbf{A deployment simulation for a periodic-detection tracker},
+  with real UDP traffic, a link model equivalent to the standard Linux
+  emulator, compute limits on the UAV side and streaming-perception scoring.
+  \item \textbf{Erasure coding of the detection link}, with a closed-form
+  survival model that the measurements follow.
+  \item \textbf{Asynchronous detection with rewind and replay for a
+  multi-object tracker}, in which the tracker's timing rules follow the
+  measured gap between detections. The replay idea is due to
+  Glimpse~\cite{chen2015glimpse}; the adaptation of the rules is ours and
+  was necessary for the scheme to work.
+  \item \textbf{A checked evaluation.} Our evaluator reproduces 30 of the 32
+  rows of the published UAVDT baseline table and agrees with TrackEval, and
+  the report states exactly which protocol each number was measured under.
+\end{itemize}
