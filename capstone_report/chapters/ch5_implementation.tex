@@ -22,10 +22,9 @@ numbers measured on the official test sets.
 from the official splits of both benchmarks, retrained the detector and
 FELNet on the official training data only, implemented the official scoring
 rules of each benchmark, checked the evaluator, and tuned and ablated the
-system again on the official validation data. The official test sets are
-reserved for a single run of the frozen system.
-\todo{run the official test sets once after freezing, and add the numbers to
-Section~\ref{sec:res-sota}}
+system again on the official validation data. The official test sets were
+used for a single run of the frozen system, on 30 November 2026
+(Section~\ref{sec:res-test2}).
 
 \textbf{Protocol in both phases.} Every setting was chosen on validation
 data. Each candidate change was switched on alone and compared with the same
@@ -597,6 +596,9 @@ Fig.~\ref{fig:shot-compare} the side-by-side comparison of the base
 tracking-frame mode with ours on the same clip and the same detections. On
 this clip the base mode issues 53 identities and ours 31, for the same
 vehicles. Fig.~\ref{fig:qual} shows output frames from both datasets.
+Fig.~\ref{fig:shot-menu} is the menu from which the demonstration is run, and
+Fig.~\ref{fig:shot-deploy} the table that the deployment comparison prints at
+the end of its four runs.
 
 \begin{figure}[htbp]
 \centering
@@ -623,8 +625,61 @@ Each box carries a track identity.}
 \label{fig:qual}
 \end{figure}
 
-\todo{add a screenshot of the demonstration menu and of the deployment
-comparison table as it appears on screen}
+\begin{figure}[htbp]
+\centering
+\begin{minipage}{0.93\textwidth}
+\begin{Verbatim}[frame=single, fontsize=\footnotesize, framesep=3mm]
+============================================================
+  UAV multi-vehicle tracking - final demonstration
+============================================================
+
+  Before the panel arrives
+    0. Preflight check (must say READY)
+
+  The demonstration
+    1. Automated tests                      (about 20 s)
+    2. Link emulator calibration            (about 20 s)
+    3. Tracker view, UAVDT clip             (13 s of video)
+    4. Tracker view, VisDrone clip          (14 s of video)
+    5. Base vs ours, side by side           (13 s of video)
+    6. Deployment comparison, all four runs (about 80 s)
+    7. Deployment: packet loss pair only    (about 45 s)
+    8. Deployment: delay pair only          (about 45 s)
+
+  If something fails live
+    F. Play the pre-rendered videos and show the saved table
+
+  Maintenance
+    R. Re-render the fallback videos (quiet machine, about 2 min)
+    Q. Quit
+
+  Keys in a video window: space pause, n next frame, s slow, q close
+
+Choose:
+\end{Verbatim}
+\end{minipage}
+\caption{The demonstration menu as it appears in the console.}
+\label{fig:shot-menu}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{Verbatim}[frame=single, fontsize=\scriptsize, framesep=2mm]
+Deployment comparison on uavdt_M0101.mp4: UAV with a GPU, camera 30 fps, 400 frames
+Link condition                        sent      on time  lost  late  camera frames processed
+-------------------------------------------------------------------------------------------
+2% packet loss, no protection           67       0 (0%)    66     1            200/400 (50%)
+2% packet loss, 10% error correction    86    86 (100%)     0     0            257/400 (64%)
+100 ms delay each way, UAV waits        67       0 (0%)     0    67            200/400 (50%)
+100 ms delay each way, asynchronous     47     46 (98%)     0     1           400/400 (100%)
+\end{Verbatim}
+\caption{Console output of the deployment comparison in the demonstration
+(final tracker configuration). \emph{Sent}: detection frames sent to the
+ground; \emph{on time}: replies back within the deadline. A waiting UAV stalls
+for each lost or late reply and misses camera frames; the asynchronous UAV
+never stalls.}
+\label{fig:shot-deploy}
+\end{figure}
 
 \section{Testing Process}
 
@@ -633,8 +688,8 @@ comparison table as it appears on screen}
 Testing has four levels, each answering a different question.
 
 \begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
-  \item \textbf{Unit tests:} does each function do what it should? 339
-  automated tests, run with one command, in about 20 seconds.
+  \item \textbf{Unit tests:} does each function do what it should? 349
+  automated tests, run with one command, in about 30 seconds.
   \item \textbf{Regression tests:} did a change alter results that it should
   not have altered? The tracking output on the whole validation split is
   compared, byte for byte, with a stored reference.
@@ -693,7 +748,7 @@ Table~\ref{tab:testcases} gives representative test cases; the full set is in
 the \texttt{tests} folder of the repository.
 
 {\setstretch{1.0}\tabfont
-\begin{longtable}{|p{0.3in}|p{1.2in}|p{1.75in}|p{1.6in}|}
+\begin{longtable}{|L{0.3in}|L{1.2in}|L{1.75in}|L{1.6in}|}
 \caption{Representative test cases}\label{tab:testcases}\\
 \hline
 \textbf{No.} & \textbf{Feature} & \textbf{Input} & \textbf{Expected result}\\ \hline
@@ -727,7 +782,7 @@ the \texttt{tests} folder of the repository.
 \subsection{Test Results}
 \label{sec:evalcheck}
 
-\textbf{Unit tests.} All 339 tests pass. Table~\ref{tab:testcount} gives
+\textbf{Unit tests.} All 349 tests pass. Table~\ref{tab:testcount} gives
 their distribution.
 
 \begin{table}[htbp]
@@ -738,15 +793,16 @@ their distribution.
 \toprule
 Area & Tests\\
 \midrule
-Data: conversion, splits, export, verification & 29\\
-FELNet: network, losses, training & 23\\
+Data: conversion, splits, export, verification & 28\\
+FELNet: network, losses, training, feature extraction & 24\\
 Tracking core: filter, matching, tracks, camera motion, class vote & 85\\
 Pipeline: two branches, schedule, asynchronous detection & 31\\
-Evaluation: metrics, official rules, checking tools & 70\\
-Network and simulation: framing, error correction, link, nodes & 60\\
+Evaluation: metrics, official rules, checking and sweep tools & 71\\
+Network and simulation: framing, error correction, link, nodes & 59\\
+Experiment options: suppression, confirmation, masking & 10\\
 Demonstration & 41\\
 \midrule
-Total & 339\\
+Total & 349\\
 \bottomrule
 \end{tabular}
 \end{table}

@@ -57,7 +57,7 @@ The work has three parts, shown in Fig.~\ref{fig:overview}.
               inner sep=3pt, text width=38mm},
   arr/.style={-{Stealth[length=2mm]}}]
   \node[blk] (a) at (0,0)   {\textbf{1. Tracker}\\detector every third frame,\\motion model in between};
-  \node[blk] (b) at (4.7,0) {\textbf{2. Evaluation}\\UAVDT and VisDrone2019,\\official protocols};
+  \node[blk] (b) at (4.7,0) {\textbf{2. Evaluation}\\UAVDT, VisDrone2019,\\official protocols};
   \node[blk] (c) at (9.4,0) {\textbf{3. Deployment study}\\UAV, radio link, ground:\\loss and delay};
   \draw[arr] (a) -- (b);
   \draw[arr] (b) -- (c);
@@ -317,9 +317,6 @@ The project follows these standards and widely used conventions.
   demonstration.
 \end{enumerate}
 
-\todo{confirm that this list matches the objectives approved by the mentor and
-the panel, and adjust the wording if needed}
-
 \section{Methodology Used}
 
 The project is experimental. Each idea was stated as a change to the system,
@@ -357,7 +354,7 @@ The methodology is described in full in Chapter~\ref{ch:method}.
   TrackEval.
   \item A deployment simulation with a calibrated link emulator, forward
   error correction and asynchronous detection, and its measured results.
-  \item 339 automated tests.
+  \item 349 automated tests.
   \item A demonstration program with a one-key menu, a study guide for the
   team, a presentation, a poster and this report.
 \end{itemize}

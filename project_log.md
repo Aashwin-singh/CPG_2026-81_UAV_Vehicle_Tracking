@@ -6,6 +6,69 @@ parallel. See `PROJECT_CONTEXT.md` for the full technical spec (Section A)
 and detailed phase roadmap (Section B) — this file is just a quick "where
 are we" snapshot, updated as phases complete.
 
+## THE SINGLE RUN ON THE OFFICIAL TEST SETS (2026-11-30)
+
+**Configuration frozen as reported** (the overnight improvements below were
+not adopted): detector `outputs/yolo_runs/official_m_lowlr_960/weights/best.pt`,
+FELNet `outputs/felnet_runs/official_full_run/best.pt`, `--conf 0.55
+--byte-low-conf 0.1 --imgsz 960 --tau 3 --no-appearance --nsa --cmc --byte
+--tracking-update predict --write-class`, NMS IoU 0.2.
+
+**Command checked first on validation:** the exact command, pointed at
+`--split val`, reproduced the stored validation run byte for byte (12 of 12
+result files identical; 77.4 / 85.7 / 66.0 and 34.7 / 58.5 / 48.3). The user
+then ran it once on `--split test` (output `outputs/official/test_final/`,
+21:13 to 21:24) and scored it with `evaluate.py --protocol <dataset>-official
+--hota-matching trackeval`.
+
+| Official test | MOTA | MOTP | IDF1 | HOTA | DetA | AssA | IDs | FP | FN | FPS |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| UAVDT test (20 videos, 16,592 frames) | **51.4** | 78.8 | **72.5** | **55.3** | 48.4 | 63.8 | 169 | 82,282 | 83,127 | 52.8 |
+| VisDrone test-dev, 4 vehicle classes (17 videos, 6,635 frames) | **49.0** | 79.1 | **65.3** | **51.2** | 43.3 | 60.8 | 258 | 13,252 | 50,354 | 36.2 |
+
+VisDrone per class (MOTA / IDF1): car 53.8 / 69.7, van 21.5 / 37.1, truck
+36.7 / 48.0, bus 55.2 / 70.1. Checks: UAVDT counts imply 340,906 ground-truth
+boxes, the toolkit's total; uav0000088_00290_v has no vehicles in its ground
+truth and is correctly left out.
+
+**Against published results (MOTA / IDF1, from AMOT, arXiv 2508.01730, AAAI
+2026, Tables 1-2, read 2026-11-30):** UAVDT: ours 51.4 / 72.5; AMOT 55.1 /
+74.7; MM-Tracker 51.4 / 68.9; DroneMOT 50.1 / 69.6; STCMOT 49.2 / 69.8. So
+second on UAVDT among these (level with MM-Tracker on MOTA, above it on
+IDF1). VisDrone: ours 49.0 / 65.3 against AMOT 46.0 / 61.4, but ours is four
+vehicle classes and theirs follow the five-class toolkit, so not comparable.
+
+**Why UAVDT test is far below validation (77.4):** test is harder (75% of
+boxes under 32 x 32 px against 64%), three videos have negative MOTA, and
+four videos (M0701, M1101, M0601, M1007) give half of all false alarms
+(42,001 of 82,282). Drawn frames of M1101 (night) and M0601 (toll plaza)
+show many of these "false alarms" are real vehicles the tracking ground truth
+does not label (distant cars, parked cars outside ignore regions): in M1101
+frame 400, 10 of 22 boxes. Figure saved as
+`capstone_report/figures/test_unlabelled_m1101.jpg`.
+
+**Capstone report updated:** new Section 5.5.9 and Table 21 (test run),
+Fig. 18, comparison Table 22 with STCMOT, MM-Tracker and AMOT rows (AMOT
+added as reference), speed paragraph, objective 3 to "Met", new inference 9,
+abstract and conclusions, future work.
+
+### Overnight run of 2026-11-16 (validation only; analysed 2026-11-30, not adopted)
+
+Parts 1 and 2 finished; part 3 (five-class probe) stopped at epoch 3.
+Baseline 77.4 / 85.7 / 66.0 (UAVDT) and 34.7 / 58.5 / 48.3 (VisDrone),
+MOTA / IDF1 / HOTA.
+
+| Setting | UAVDT | VisDrone | Verdict |
+|---|---|---|---|
+| Class-agnostic NMS, IoU 0.45 | 77.9 / 87.0 / 66.7 (19 IDs) | 35.5 / 60.0 / 49.3 | small win on both |
+| Confirm after 2 or 3 frames | about 77.0 / 84.0 / 65.1 | about 31.7 / 57.7 / 48.0 | worse |
+| CMC image width 480 | unchanged | 34.7 / 58.3 / 48.2, FPS 16 to 22 | speed win |
+| Input 1280 | 78.3 / 86.0 / 66.8 | 30.7 / 57.0 / 48.2 | reject |
+| Ignore regions greyed out, conf 0.55 | 79.5 / 85.5 / 65.9 | 34.5 / 61.2 / 49.2 | mixed |
+| Ignore regions greyed out, conf 0.65 | 78.8 / 86.7 / 66.0 | 37.3 / 61.5 / 49.4 | better on both |
+
+Never measured together. Candidates for after the evaluation.
+
 ## Workplan Stage 1 started: detector training set exported (2026-11-12)
 
 The user approved starting Stage 1 and the training order in

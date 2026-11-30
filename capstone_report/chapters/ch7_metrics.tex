@@ -45,13 +45,13 @@
 \section{Relevant Subjects}
 
 Table~\ref{tab:subjects} lists the subjects of our programme that the project
-drew on. \todo{add the course codes}
+drew on.
 
 \begin{table}[htbp]
 \caption{Subjects used in the project}
 \label{tab:subjects}
 \centering\tabfont
-\begin{tabular}{|p{1.8in}|p{3.4in}|}
+\begin{tabular}{|L{1.8in}|L{3.4in}|}
 \hline
 \textbf{Subject} & \textbf{Where it was used}\\ \hline
 Machine Learning and Deep Learning & Training and evaluating the detector and FELNet; overfitting, augmentation, validation and test discipline.\\ \hline
@@ -91,7 +91,6 @@ able to explain the whole system.
 
 Table~\ref{tab:peer} gives the rating, from 1 (minimum) to 5 (maximum), that
 each member gives to the contribution of each member.
-\todo{each member fills in one row}
 
 \begin{table}[htbp]
 \caption{Peer assessment matrix}
@@ -115,14 +114,14 @@ S1: \NameA; S2: \NameB; S3: \NameC; S4: \NameD; S5: \NameE.
 \section{Role Playing and Work Schedule}
 
 Table~\ref{tab:roles} gives the area each member is responsible for, and
-Table~\ref{tab:schedule} the schedule the project followed.
-\todo{confirm the roles and the dates against the team's own records}
+Table~\ref{tab:schedule} the schedule the project followed from March to
+December 2026.
 
 \begin{table}[htbp]
 \caption{Roles of the team members}
 \label{tab:roles}
 \centering\tabfont
-\begin{tabular}{|p{1.5in}|p{3.7in}|}
+\begin{tabular}{|L{1.5in}|L{3.7in}|}
 \hline
 \textbf{Member} & \textbf{Area of responsibility}\\ \hline
 \NameA & Whole system and integration; the tracking core; project decisions and planning.\\ \hline
@@ -137,11 +136,13 @@ Table~\ref{tab:schedule} the schedule the project followed.
 \caption{Work schedule}
 \label{tab:schedule}
 \centering\tabfont
-\begin{tabular}{|p{1.3in}|p{3.9in}|}
+\begin{tabular}{|L{1.3in}|L{3.9in}|}
 \hline
 \textbf{Period (2026)} & \textbf{Work}\\ \hline
-July & Study of the base paper and literature; technical specification; data conversion and verification; first detector and FELNet.\\ \hline
-July to August & Tracker, evaluation and ablation tools; detector upgrade and learning-rate fix; overlap matching, weighted update, camera-motion compensation, weak-detection round; first held-out test.\\ \hline
+March to April & Choice of the problem with the mentor; literature survey on multi-object tracking, UAV video and offloading of vision tasks; choice of the base paper.\\ \hline
+May to June & Detailed study of the base paper; choice of datasets and tools; technical specification and phase plan.\\ \hline
+July & Data conversion and verification; first detector and FELNet; first version of the tracker and of the evaluation and ablation tools.\\ \hline
+August & Detector upgrade and learning-rate fix; overlap matching, weighted update, camera-motion compensation, weak-detection round; first held-out test.\\ \hline
 September to October & Deployment simulation: edge, ground and link processes, calibration, compute limits, streaming scoring; forward error correction; asynchronous detection.\\ \hline
 Early November & Identity-switch analysis; predicted box on tracking frames; second held-out test; system frozen; demonstration, study guide, first drafts of report, slides and poster.\\ \hline
 Mid November & Official splits and scoring rules; evaluator checks; retraining; threshold and input-size sweeps; ablations on official validation data.\\ \hline
@@ -149,19 +150,20 @@ Late November to December & Official test run; final report, presentation, poste
 \end{tabular}
 \end{table}
 
+\FloatBarrier
 \section{Student Outcomes Description and Performance Indicators (A-K Mapping)}
 
 Table~\ref{tab:so} maps the student outcomes of the course to what the
 project achieved.
 
 {\setstretch{1.0}\tabfont
-\begin{longtable}{|>{\centering\arraybackslash}p{0.35in}|p{2.3in}|p{2.5in}|}
+\begin{longtable}{|>{\centering\arraybackslash}p{0.35in}|L{2.3in}|L{2.5in}|}
 \caption{Student outcome mapping for the capstone project}\label{tab:so}\\
 \hline
-\rowcolor{yellow}\textbf{SO} & \textbf{SO Description} & \textbf{Outcome}\\ \hline
+\textbf{SO} & \textbf{SO Description} & \textbf{Outcome}\\ \hline
 \endfirsthead
 \hline
-\rowcolor{yellow}\textbf{SO} & \textbf{SO Description} & \textbf{Outcome}\\ \hline
+\textbf{SO} & \textbf{SO Description} & \textbf{Outcome}\\ \hline
 \endhead
 1.1 & Ability to identify and formulate problems related to computational domain & Identified the problem of tracking many small vehicles in UAV video with a detector that runs on only a third of the frames, and formulated it as a tracking problem with stated inputs, outputs and constraints.\\ \hline
 1.2 & Apply engineering, science, and mathematics body of knowledge to obtain analytical, numerical, and statistical solutions to solve engineering problems. & Used the Kalman filter, the Hungarian assignment, image alignment, a packet-loss survival model and Reed--Solomon coding over a finite field, and interpreted results with them.\\ \hline
@@ -180,8 +182,6 @@ project achieved.
 }
 
 \section{Brief Analytical Assessment}
-
-\todo{check these questions against the department's current list}
 
 \textbf{Q1. What sources of information did your team explore to arrive at
 the list of possible project problems?}

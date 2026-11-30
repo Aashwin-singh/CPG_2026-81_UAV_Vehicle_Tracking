@@ -6,12 +6,7 @@
 %   Times New Roman 12 pt; line spacing 1.5;
 %   chapter names 16 pt bold, headings 14 pt bold;
 %   table content and all captions 10 pt;
-%   page number bottom centre; references single spaced, numbered [n].
-%
-% Build on Overleaf: upload this folder (or capstone_report_overleaf.zip),
 % main file main.tex, compiler pdfLaTeX. Compile twice.
-%
-% BEFORE SUBMITTING: fill in the block "Project and team details" below,
 % then search the whole project for \todo to find what is still open.
 %==============================================================
 \documentclass[12pt,a4paper,oneside]{report}
@@ -41,6 +36,9 @@
 \usetikzlibrary{arrows.meta,positioning,fit,calc}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.16}
+\usepackage{microtype}
+\usepackage{fancyvrb}
+\usepackage{placeins}
 \usepackage[hidelinks]{hyperref}
 
 \graphicspath{{figures/}}
@@ -49,21 +47,18 @@
 % Project and team details. Replace every placeholder.
 %------------------------------------------------------------------
 \newcommand{\ProjectTitle}{Multi-Vehicle Tracking from UAV Video with Periodic Detection and Motion-Predicted Tracking Frames}
-\newcommand{\CPGNo}{\underline{\hspace{1cm}}}
+\newcommand{\CPGNo}{81}
 \newcommand{\ReportMonthYear}{December 2026}
 \newcommand{\Programme}{BE Third Year -- BE CoE/CSE}
-\newcommand{\SemesterText}{5th semester (2026)}
-\newcommand{\MentorName}{Name of Faculty Mentor}
-\newcommand{\MentorDesignation}{Designation}
-\newcommand{\CoMentorName}{Name of Faculty Co-Mentor (if any)}
-\newcommand{\CoMentorDesignation}{Designation}
-\newcommand{\HoDName}{Name of the Department Head}
+\newcommand{\MentorName}{Dr. Manpreet Singh}
+\newcommand{\MentorDesignation}{Assistant Professor}
+\newcommand{\HoDName}{}
 % Roll number and name of each team member.
-\newcommand{\RollA}{Roll No. 1}\newcommand{\NameA}{NAME OF STUDENT 1}
-\newcommand{\RollB}{Roll No. 2}\newcommand{\NameB}{NAME OF STUDENT 2}
-\newcommand{\RollC}{Roll No. 3}\newcommand{\NameC}{NAME OF STUDENT 3}
-\newcommand{\RollD}{Roll No. 4}\newcommand{\NameD}{NAME OF STUDENT 4}
-\newcommand{\RollE}{Roll No. 5}\newcommand{\NameE}{NAME OF STUDENT 5}
+\newcommand{\RollA}{102303976}\newcommand{\NameA}{Aashwin Singh}
+\newcommand{\RollB}{102303929}\newcommand{\NameB}{Amogh Singh}
+\newcommand{\RollC}{102303659}\newcommand{\NameC}{Arpit Gupta}
+\newcommand{\RollD}{102319105}\newcommand{\NameD}{Nitin Garg}
+\newcommand{\RollE}{102303379}\newcommand{\NameE}{Pranshu Jain}
 
 %------------------------------------------------------------------
 % Layout
@@ -73,6 +68,27 @@
 \setlength{\parskip}{8pt}
 \pagestyle{plain}
 \raggedbottom
+% A little extra stretch so that no justified line runs into the margin.
+\setlength{\emergencystretch}{1.5em}
+
+% Table columns with left-aligned text: narrow justified cells leave large
+% gaps between words, so table text is set ragged right.
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+% Float placement: let figures and tables sit next to the text that refers to
+% them, and start pages that hold only floats at the top, not in the middle.
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.8}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{18pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
 
 % Chapter name: 16 pt bold, right aligned, thick rule below (as in the template).
 \titleformat{\chapter}[block]

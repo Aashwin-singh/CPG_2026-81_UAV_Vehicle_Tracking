@@ -358,6 +358,7 @@ In each row one thing differs from the full system.
 \caption{Phase II: ablations (MOTA / IDF1 / HOTA and identity switches)}
 \label{tab:abl2}
 \centering\tabfont
+\setlength{\tabcolsep}{3.5pt}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
  & \multicolumn{2}{c}{UAVDT} & \multicolumn{2}{c}{VisDrone}\\
@@ -452,6 +453,68 @@ validation data.}
 \label{fig:tau2}
 \end{figure}
 
+\subsection{Phase II: the single run on the official test sets}
+\label{sec:res-test2}
+
+After the configuration of Table~\ref{tab:settings} had been frozen, it was
+run once on the official UAVDT test set (20 videos, 16,592 frames) and on
+VisDrone2019-MOT test-dev (17 videos, 6,635 frames), and scored under each
+benchmark's official rules. Table~\ref{tab:test2} gives the result. One
+test-dev video (uav0000088\_00290\_v) has no vehicles in its ground truth;
+the system reports nothing in it, and the official rules leave it out.
+
+\begin{table}[htbp]
+\caption{Phase II: the single run on the official test sets, official scoring rules}
+\label{tab:test2}
+\centering\tabfont
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccccccc@{}}
+\toprule
+ & MOTA & MOTP & IDF1 & HOTA & DetA & AssA & IDs & FP & FN & FPS\\
+\midrule
+UAVDT (class not scored) & 51.4 & 78.8 & 72.5 & 55.3 & 48.4 & 63.8 & 169 & 82,282 & 83,127 & 52.8\\
+\midrule
+VisDrone, four classes & 49.0 & 79.1 & 65.3 & 51.2 & 43.3 & 60.8 & 258 & 13,252 & 50,354 & 36.2\\
+\quad car (98,961 boxes) & 53.8 & & 69.7 & 53.8 & & & & 11,482 & 34,064 & \\
+\quad van (11,218) & 21.5 & & 37.1 & 36.5 & & & & 777 & 8,015 & \\
+\quad truck (13,636) & 36.7 & & 48.0 & 39.9 & & & & 908 & 7,695 & \\
+\quad bus (1,490) & 55.2 & & 70.1 & 52.6 & & & & 85 & 580 & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{UAVDT: well below the validation figures.} MOTA falls from 77.4 on
+validation to 51.4 on test, and IDF1 from 85.7 to 72.5. The five validation
+videos turned out much easier than the twenty test videos: three quarters of
+the test boxes are smaller than $32\times32$ pixels, against about two thirds
+on validation, and three test videos have a negative MOTA. Four videos
+(M0701, M1101, M0601 and M1007) produce half of all false alarms (42,001 of
+82,282). Looking at their frames shows that many of these are real vehicles
+that the tracking ground truth does not label: distant cars near the top of
+the image and parked cars outside the marked ignore regions
+(Fig.~\ref{fig:unlabelled}). The official rules count them as errors, and we
+report them as such. Identities hold well: 169 switches over 16,592 frames.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{test_unlabelled_m1101.jpg}
+\caption{UAVDT test video M1101 (night), frame 400: ground truth (green), our
+boxes (red) and an ignore region (blue). Ten of our 22 boxes fall on real
+vehicles that carry no ground-truth label (distant cars at the top, parked
+cars at the left and right edges); the official rules count them as false
+alarms.}
+\label{fig:unlabelled}
+\end{figure}
+
+\textbf{VisDrone: above the validation figures.} MOTA is 49.0 against 34.7
+on validation. Test-dev contains no 4K video; its frames are mostly
+$1360\times765$ and $1920\times1080$, like the six validation videos without
+the 4K one, on which MOTA was 46.6. Vans remain the weak class (MOTA 21.5,
+against 53.8 for cars).
+
+\textbf{Speed.} The run processed 52.8 frames per second on UAVDT and 36.2 on
+VisDrone test-dev, above the camera rate of 30 on both.
+
 \subsection{Comparison with related state-of-the-art work}
 \label{sec:res-sota}
 
@@ -465,44 +528,50 @@ metric; on UAVDT it is above the published JMDST figures on HOTA, AssA, IDF1
 and identity switches and slightly below on MOTA, DetA and MOTP, and QDTrack
 remains ahead on HOTA and MOTA.
 
-\textbf{Against results on the official test sets (Phase II).}
-Table~\ref{tab:sota} collects reference figures on the official test sets.
+\textbf{Against published results on the official test sets (Phase II).}
+Table~\ref{tab:sota} places our single test run beside published results.
 The first three rows are the UAVDT benchmark's own baselines; we scored their
 published result files ourselves (Section~\ref{sec:evalcheck}), so those
-figures are verified. Our system has so far been measured on the official
-\emph{validation} data only, because a test set is used once, for the frozen
-system.
+figures are verified. The ByteTrack, UAVMOT and OC-SORT rows are quoted from
+the comparison table of STCMOT~\cite{ma2024stcmot}, which lists SORT and
+DeepSORT on UAVDT with the same figures that we obtained from the toolkit's
+files. The MM-Tracker and AMOT rows are quoted from AMOT~\cite{ma2026amot},
+the most accurate tracker we found.
 
 \begin{table}[htbp]
-\caption{Reference results on the official test sets (MOTA / IDF1)}
+\caption{Results on the official test sets (MOTA / IDF1). Rows above the line
+are baselines and published trackers; our single test run is below it.}
 \label{tab:sota}
 \centering\tabfont
 \begin{tabular}{@{}lcc@{}}
 \toprule
 Method & UAVDT test & VisDrone test-dev\\
 \midrule
-SORT on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 39.0 / 43.7 & \\
-DeepSORT on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 40.7 / 58.2 & \\
-MDP on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 43.0 / 61.5 & \\
-ByteTrack~\cite{zhang2022bytetrack} & 41.6 / 59.1 & 35.7 / 37.0\\
-UAVMOT~\cite{liu2022uavmot} & 46.4 / 67.3 & 36.1 / 51.0\\
-OC-SORT~\cite{cao2023ocsort} & 47.5 / 64.9 & 39.6 / 50.4\\
+SORT on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 39.0 / 43.7 & --\\
+DeepSORT on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 40.7 / 58.2 & --\\
+MDP on Faster R-CNN~\cite{du2018uavdt} (scored by us) & 43.0 / 61.5 & --\\
+ByteTrack~\cite{zhang2022bytetrack}, as reported in~\cite{ma2024stcmot} & 41.6 / 59.1 & 35.7 / 37.0\\
+UAVMOT~\cite{liu2022uavmot}, as reported in~\cite{ma2024stcmot} & 46.4 / 67.3 & 36.1 / 51.0\\
+OC-SORT~\cite{cao2023ocsort}, as reported in~\cite{ma2024stcmot} & 47.5 / 64.9 & 39.6 / 50.4\\
+STCMOT~\cite{ma2024stcmot} & 49.2 / 69.8 & 41.2 / 52.0\\
+MM-Tracker, as reported in~\cite{ma2026amot} & 51.4 / 68.9 & 44.7 / 58.3\\
+AMOT~\cite{ma2026amot} & 55.1 / 74.7 & 46.0 / 61.4\\
 \midrule
-Ours, official validation data (not test) & 77.4 / 85.7 & 34.7 / 58.5 (four classes)\\
-Ours, official test & \multicolumn{2}{c}{\todo{single test run of the frozen system}}\\
+Ours, official test & 51.4 / 72.5 & 49.0 / 65.3 (four vehicle classes)\\
+Ours, official validation (for reference) & 77.4 / 85.7 & 34.7 / 58.5 (four vehicle classes)\\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\todo{the ByteTrack, UAVMOT and OC-SORT rows are quoted from the comparison
-tables of later UAV tracking papers; check each number against its own paper
-before submission}
-
-Two cautions apply when Table~\ref{tab:sota} is read. Validation and test
-figures are not comparable: the official UAVDT test set is harder than our
-validation videos (three quarters of its boxes are smaller than
-$32\times32$ pixels). And the VisDrone figures of other methods are for five
-classes including pedestrians, while ours are for the four vehicle classes.
+On UAVDT our system is above every method in the table except AMOT. Its MOTA
+equals that of MM-Tracker (51.4) with a higher IDF1 (72.5 against 68.9), and
+AMOT remains ahead on both (55.1 / 74.7). On VisDrone our figures are
+numerically the highest in the table, but the comparison is not like for
+like: the VisDrone toolkit scores five classes, pedestrians among them, and
+the published figures follow that protocol, while ours cover the four vehicle
+classes. What can fairly be claimed is a second place on UAVDT among the
+trackers compared here, and strong vehicle tracking on VisDrone that has to
+be extended to pedestrians before it can be ranked.
 
 \subsection{Changes that did not help}
 \label{sec:res-negative}
@@ -690,8 +759,11 @@ beats on-board detection when a graphics card is available.
 \textbf{Speed.} The Phase~I system, with a detector input of 640 pixels,
 runs at 66.1 frames per second on UAVDT and 33.5 on VisDrone. At 960 pixels
 the detector takes about twice as long per image (26\,ms against 13\,ms).
-\todo{measure the frame rate of the Phase II system on an idle machine and
-state it here}
+The Phase~II system, at 960 pixels, still ran at 52.8 frames per second on
+the UAVDT test set and 36.2 on VisDrone test-dev during the single test run
+(Table~\ref{tab:test2}), above the camera rate of 30 on both. On the VisDrone
+validation videos it is slower, about 16 frames per second, because speed
+falls with the frame size and one of those videos is 4K.
 
 \section{Inferences Drawn}
 
@@ -728,6 +800,10 @@ state it here}
   \item \textbf{Rules tied to a nominal detection interval are a hidden
   assumption.} Asynchronous detection only worked once the tracker's
   confirmation and matching windows followed the real gap between detections.
+  \item \textbf{A small validation set can mislead, in both directions.} Five
+  UAVDT validation videos promised a MOTA of 77; the twenty test videos gave
+  51. On VisDrone one 4K video pulled validation down to 35, and test-dev gave
+  49. Only the single test run should be set beside published results.
 \end{enumerate}
 
 \section{Validation of Objectives}
@@ -739,14 +815,14 @@ evidence for it.
 \caption{Validation of objectives}
 \label{tab:objectives}
 \centering\tabfont
-\begin{tabular}{|p{0.3in}|p{1.8in}|p{2.4in}|p{0.45in}|}
+\begin{tabular}{|L{0.3in}|L{1.75in}|L{2.4in}|L{0.5in}|}
 \hline
 \textbf{No.} & \textbf{Objective} & \textbf{Evidence} & \textbf{Status}\\ \hline
 1 & Implement a periodic-detection tracker on the JMDST framework and measure it on both datasets & Working system; baseline and development results in Table~\ref{tab:steps} & Met\\ \hline
 2 & Improve accuracy and identity stability by measured changes & Six adopted changes, each with an ablation (Tables~\ref{tab:steps}, \ref{tab:modes} and~\ref{tab:abl2}); Phase I test HOTA 61.4 and 54.7 against 47.8 and 49.3 before the last change & Met\\ \hline
-3 & Evaluate under the official splits and rules with a checked evaluator & Official data root and scoring rules; evaluator agrees with the published UAVDT table and with TrackEval; validation results in Table~\ref{tab:val2}. The single official test run is still to be made & Partly met\\ \hline
+3 & Evaluate under the official splits and rules with a checked evaluator & Official data root and scoring rules; evaluator agrees with the published UAVDT table and with TrackEval; validation results in Table~\ref{tab:val2}; single run on the official test sets, MOTA 51.4 on UAVDT and 49.0 on VisDrone (Table~\ref{tab:test2}) & Met\\ \hline
 4 & Build a deployment simulation and measure the cost of the network & Four-process simulation with a calibrated link; Table~\ref{tab:place} & Met\\ \hline
 5 & Mechanisms that survive loss and delay & Forward error correction (Table~\ref{tab:fec}) and asynchronous detection (Table~\ref{tab:async}) & Met\\ \hline
-6 & Tested, documented software with a demonstration & 339 passing tests (Table~\ref{tab:testcount}); demonstration (Figs.~\ref{fig:shot-tracker} and~\ref{fig:shot-compare}); documentation & Met\\ \hline
+6 & Tested, documented software with a demonstration & 349 passing tests (Table~\ref{tab:testcount}); demonstration (Figs.~\ref{fig:shot-tracker} and~\ref{fig:shot-compare}); documentation & Met\\ \hline
 \end{tabular}
 \end{table}

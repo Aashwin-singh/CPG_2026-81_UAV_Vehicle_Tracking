@@ -8,10 +8,10 @@
 {\bfseries\fontsize{15}{20}\selectfont Capstone Project Report\par}
 \vspace{0.12in}
 {\bfseries\fontsize{15}{20}\selectfont End-Semester Evaluation\par}
-\vspace{0.45in}
+\vspace{0.35in}
 {\bfseries\fontsize{14}{18}\selectfont Submitted by:\par}
 \vspace{0.14in}
-{\bfseries\fontsize{12}{20}\selectfont
+{\bfseries\fontsize{12}{16}\selectfont
 (\RollA) \NameA\par
 (\RollB) \NameB\par
 (\RollC) \NameC\par
@@ -22,14 +22,12 @@
 \vspace{0.12in}
 {\bfseries\fontsize{14}{18}\selectfont CPG No: \CPGNo\par}
 \vspace{0.2in}
-{\fontsize{14}{21}\selectfont
+{\fontsize{14}{18}\selectfont
 Under the Mentorship of\par
 \MentorName\par
 \MentorDesignation\par
-\CoMentorName\par
-\CoMentorDesignation\par}
-\vfill
-\IfFileExists{figures/tiet_logo.png}{\includegraphics[width=2.2in]{tiet_logo.png}}{\fbox{TIET logo}}\par
+}
+\IfFileExists{figures/tiet_logo.png}{\includegraphics[width=0.9in]{tiet_logo.png}}{\fbox{TIET logo}}\par
 \vspace{0.08in}
 {\bfseries\fontsize{13}{17}\selectfont
 Computer Science and Engineering Department\par
@@ -68,7 +66,11 @@ reaches MOTA 77.4, IDF1 85.7 and HOTA 66.0 on UAVDT, and MOTA 34.7, IDF1 58.5
 and HOTA 48.3 on VisDrone with its four vehicle classes scored separately.
 The central finding repeats there: keeping the predicted box in place of the
 crop network's box raises MOTA by 8.5 points on UAVDT and 13.0 on VisDrone
-and cuts identity switches from 465 to 45 and from 199 to 45.
+and cuts identity switches from 465 to 45 and from 199 to 45. In a single
+run of the frozen system on the official test sets it reaches MOTA 51.4, IDF1
+72.5 and HOTA 55.3 on UAVDT, behind only the most accurate of the published
+trackers we compare with, and MOTA 49.0, IDF1 65.3 and HOTA 51.2 on VisDrone
+test-dev for the four vehicle classes, at 52.8 and 36.2 frames per second.
 
 We also study deployment. The tracker runs on a simulated UAV computer, the
 detector on a ground station, and the two are joined by an emulated radio
@@ -78,7 +80,7 @@ erasure code with 10\% overhead makes random loss of up to 5\% almost
 harmless, and an asynchronous design that keeps tracking while a detection is
 in transit, then rewinds and replays, keeps the system working at 100\,ms of
 one-way delay, where a design that waits fails completely. The code base has
-339 automated tests.
+349 automated tests.
 
 %================== DECLARATION ==================
 \frontchapter{DECLARATION}
@@ -86,7 +88,7 @@ one-way delay, where a design that waits fails completely. The code base has
 We hereby declare that the design principles and working prototype model of
 the project entitled \emph{\ProjectTitle} is an authentic record of our own
 work carried out in the Computer Science and Engineering Department, TIET,
-Patiala, under the guidance of \MentorName{} during \SemesterText.
+Patiala, under the guidance of \MentorName{}.
 
 \vspace{0.25in}
 Date:
@@ -110,12 +112,12 @@ Date:
 
 \vspace{0.1in}
 \begin{singlespace}
-\begin{tabular}{@{}p{2.85in}p{2.85in}@{}}
-Mentor: & Co-Mentor:\\[28pt]
-\MentorName & \CoMentorName\\[4pt]
-\MentorDesignation & \CoMentorDesignation\\
-Computer Science \& Engineering Department & Computer Science \& Engineering Department\\
-TIET, Patiala & TIET, Patiala\\
+\begin{tabular}{@{}l@{}}
+Mentor:\\[28pt]
+\MentorName\\[4pt]
+\MentorDesignation\\
+Computer Science \& Engineering Department\\
+TIET, Patiala\\
 \end{tabular}
 \end{singlespace}
 
@@ -127,8 +129,7 @@ has been of great help in this project and a constant source of technical
 guidance, and encouraged us to keep developing the system while writing it
 up.
 
-We are also thankful to \HoDName, Head, Computer Science and Engineering
-Department, to the entire faculty and staff of the Computer Science and
+We are also thankful to the entire faculty and staff of the Computer Science and
 Engineering Department, and to our friends who gave their time and helped us
 in many ways towards the completion of this project. We thank all those who
 have contributed, directly or indirectly, to this work.
@@ -211,6 +212,8 @@ UAVDT & UAV Detection and Tracking benchmark\\ \hline
 UDP & User Datagram Protocol\\ \hline
 YOLO & You Only Look Once (object detector family)\\ \hline
 \end{longtable}
+% This list has no caption, so it must not take a table number.
+\addtocounter{table}{-1}
 \end{singlespace}
 
 \clearpage

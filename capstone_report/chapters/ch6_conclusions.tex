@@ -18,7 +18,11 @@ the reference tool. On the official validation data the system reaches MOTA
 48.3 on VisDrone with its four vehicle classes scored separately. The
 central finding held under the stricter protocol: keeping the predicted box
 is worth 8.5 MOTA points and 20 IDF1 points on UAVDT and 13 MOTA points on
-VisDrone, and it cuts identity switches by a factor of ten and of four.
+VisDrone, and it cuts identity switches by a factor of ten and of four. In a
+single run on the official test sets the frozen system reached MOTA 51.4,
+IDF1 72.5 and HOTA 55.3 on UAVDT, behind only the most accurate published
+tracker we compared with, and MOTA 49.0, IDF1 65.3 and HOTA 51.2 on VisDrone
+test-dev for the four vehicle classes, at 52.8 and 36.2 frames per second.
 
 A deployment simulation showed that an unprotected detection link is
 fragile, that 10\% Reed--Solomon parity restores it under random loss of up
@@ -30,9 +34,11 @@ The work also has clear limits. The reported system tracks vehicles only.
 Its weakest point is the class of a vehicle on VisDrone, where vans are often
 reported as cars. The deployment study is a simulation on one laptop, with a
 software link and a compute-limited process in place of a radio and an
-embedded board. And the single run on the official test sets, which closes
-the comparison with published trackers, remains to be made at the time of
-writing.
+embedded board. The VisDrone test figures cover vehicles only, so they cannot
+yet be ranked against trackers scored on five classes. And the UAVDT test
+set showed how optimistic five validation videos can be: MOTA fell from 77.4
+on validation to 51.4 on test, partly because the test ground truth leaves
+many visible vehicles unlabelled.
 
 \section{Environmental, Economic and Societal Benefits}
 
@@ -90,13 +96,15 @@ harder evaluation without risking the result we already had.
 \section{Future Work}
 
 \begin{itemize}[leftmargin=*, itemsep=2pt, topsep=2pt]
-  \item \textbf{The official test run.} Freeze the Phase~II configuration and
-  run the official UAVDT test set and VisDrone test-dev once, to place the
-  system beside published trackers.
   \item \textbf{Pedestrians.} The official VisDrone protocol scores five
   classes. The data root and the training set for a fifth class are
   prepared; the tracker needs class-aware matching and probably different
-  motion noise for pedestrians.
+  motion noise for pedestrians. This is also what is needed to rank the
+  VisDrone results against published trackers.
+  \item \textbf{A larger validation set.} Five UAVDT validation videos gave
+  a far too optimistic estimate of the test result. Choosing settings on more
+  videos, or by cross-validation over the training videos, would make the
+  choices more reliable.
   \item \textbf{Vehicle class.} Vans are the weak class. A detector that
   separates van from car better, or a class decision that uses the whole
   track, would raise the per-class VisDrone score directly.

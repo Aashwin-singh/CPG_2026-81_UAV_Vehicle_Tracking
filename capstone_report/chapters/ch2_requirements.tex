@@ -77,7 +77,7 @@ tools each paper uses and what we took from it.
 
 {\setstretch{1.0}\tabfont
 \setlength{\tabcolsep}{3pt}
-\begin{longtable}{|p{0.22in}|p{0.5in}|p{0.52in}|p{1.12in}|p{0.88in}|p{1.2in}|p{0.68in}|}
+\begin{longtable}{|L{0.25in}|L{0.62in}|L{0.55in}|L{1.05in}|L{0.85in}|L{1.14in}|L{0.68in}|}
 \caption{Literature survey}\label{tab:litsurvey}\\
 \hline
 \textbf{S. No.} & \textbf{Roll Number} & \textbf{Name} & \textbf{Paper Title} & \textbf{Tools/ Technology} & \textbf{Findings} & \textbf{Citation}\\ \hline
@@ -106,15 +106,15 @@ tools each paper uses and what we took from it.
 19 & \RollD & \NameD & Evaluating multiple object tracking performance: the CLEAR MOT metrics & MOTA, MOTP & Accuracy from misses, false alarms and identity switches; precision from box overlap. & Bernardin and Stiefelhagen~\cite{bernardin2008clearmot}\\ \hline
 20 & & & Performance measures and a data set for multi-target, multi-camera tracking & IDF1 & Scores how long the correct identity is kept, under one global identity mapping. & Ristani \emph{et al.}~\cite{ristani2016idf1}\\ \hline
 21 & & & HOTA: a higher order metric for evaluating multi-object tracking & HOTA, DetA, AssA & One metric that balances detection and association over many overlap thresholds. & Luiten \emph{et al.}~\cite{luiten2021hota}\\ \hline
-22 & & & A new approach to linear filtering and prediction problems & Kalman filter & Recursive prediction and correction of a linear system's state. & Kalman~\cite{kalman1960}\\ \hline
+22 & & & A new approach to linear filtering and prediction problems & Kalman filter & Recursive prediction and correction of a linear system's state. & Kalman \cite{kalman1960}\\ \hline
 23 & & & The Hungarian method for the assignment problem & Assignment algorithm & The least-cost one-to-one assignment in polynomial time. & Kuhn~\cite{kuhn1955hungarian}\\ \hline
-24 & & & Parametric image alignment using enhanced correlation coefficient maximization & ECC image alignment & Aligns two images under a motion model, robust to brightness changes. & Evangelidis and Psarakis~\cite{evangelidis2008ecc}\\ \hline
+24 & & & Parametric image alignment using enhanced correlation coefficient maximization & ECC image alignment & Aligns two images under a motion model, robust to brightness changes. & Evangelidis and Psarakis \cite{evangelidis2008ecc}\\ \hline
 25 & \RollE & \NameE & Towards streaming perception & Streaming accuracy & A real-time system must be scored against the world at the time its output is ready. & Li \emph{et al.}~\cite{li2020streaming}\\ \hline
 26 & & & Glimpse: continuous, real-time object recognition on mobile devices & Offloading, active cache & Track locally while the server works; replay cached frames when its late answer arrives. & Chen \emph{et al.}~\cite{chen2015glimpse}\\ \hline
 27 & & & Reducto: on-camera filtering for resource-efficient real-time video analytics & Frame-difference features & Cheap features on the camera can decide which frames to send. & Li \emph{et al.}~\cite{li2020reducto}\\ \hline
 28 & & & Edge assisted real-time object detection for mobile augmented reality & Edge offloading, region-of-interest encoding & Encoding and offloading choices decide the latency of edge-assisted detection. & Liu \emph{et al.}~\cite{liu2019edgear}\\ \hline
 29 & & & Detect or track: towards cost-effective video object detection/tracking & Learned scheduler & A network can decide per frame whether to detect or to track. & Luo \emph{et al.}~\cite{luo2019detectortrack}\\ \hline
-30 & & & Network emulation with NetEm & Linux network emulator & Delay, jitter, rate limits and loss can be imposed in software and repeated exactly. & Hemminger~\cite{hemminger2005netem}\\ \hline
+30 & & & Network emulation with NetEm & Linux network emulator & Delay, jitter, rate limits and loss can be imposed in software and repeated exactly. & Hemminger \cite{hemminger2005netem}\\ \hline
 \end{longtable}
 }
 
@@ -173,7 +173,7 @@ the system and states the one we chose.
 \caption{Tools and technologies considered}
 \label{tab:toolsurvey}
 \centering\tabfont
-\begin{tabular}{|p{1.0in}|p{1.45in}|p{2.75in}|}
+\begin{tabular}{|L{1.0in}|L{1.45in}|L{2.75in}|}
 \hline
 \textbf{Purpose} & \textbf{Considered} & \textbf{Chosen, and why}\\ \hline
 Language & Python, C++ & Python 3.11: every library we need is available, and the speed-critical parts run inside those libraries.\\ \hline
@@ -208,8 +208,6 @@ that takes the late-result replay of Glimpse~\cite{chen2015glimpse} and the
 streaming-perception scoring of Li \emph{et al.}~\cite{li2020streaming} into
 a multi-object tracker with a protected link.
 
-% The college template numbers the next section 2.3 (there is no 2.2).
-\addtocounter{section}{1}
 \section{Software Requirements Specification}
 
 \subsection{Introduction}
@@ -333,21 +331,23 @@ what was used.
 \caption{Resources used and their cost to the project}
 \label{tab:cost}
 \centering\tabfont
-\begin{tabular}{|p{1.4in}|p{2.6in}|p{1.2in}|}
+\begin{tabular}{|L{1.4in}|L{2.6in}|L{1.2in}|}
 \hline
 \textbf{Item} & \textbf{Description} & \textbf{Cost to the project}\\ \hline
 Computer & One laptop with an NVIDIA RTX 4070 Laptop GPU (8\,GB), already owned by a team member & None\\ \hline
 Software & Python, PyTorch, Ultralytics, OpenCV, NumPy, SciPy, py-motmetrics, TrackEval, Git: all open source & None\\ \hline
 Datasets & VisDrone2019-MOT and UAVDT, free for research use & None\\ \hline
 Computing time & Training runs of three to eight hours each for the detector, under an hour for FELNet, on the same laptop & Electricity only\\ \hline
-Documentation & Overleaf (free plan), GitHub (free plan) & None\\ \hline
+Documentation & \LaTeX{} (MiKTeX), GitHub (free plan): free & None\\ \hline
 \end{tabular}
 \end{table}
 
 A real deployment would add an aircraft with a camera, an on-board computer,
-a radio link and a ground computer with a GPU. Their prices were not part of
-this project. \todo{add indicative prices here if the panel expects a costed
-bill of materials}
+a radio link and a ground computer with a GPU. Choosing that hardware was
+outside the scope of this project, so its cost is not estimated here; the
+deployment study measures instead how much computing power the UAV needs
+(Section~\ref{sec:res-deploy}), which is the figure such a choice would start
+from.
 
 \section{Risk Analysis}
 
@@ -357,13 +357,13 @@ Table~\ref{tab:risk} lists the risks we identified and how each was handled.
 \caption{Risk analysis}
 \label{tab:risk}
 \centering\tabfont
-\begin{tabular}{|p{1.3in}|p{0.55in}|p{0.5in}|p{2.75in}|}
+\begin{tabular}{|L{1.3in}|L{0.6in}|L{0.5in}|L{2.65in}|}
 \hline
-\textbf{Risk} & \textbf{Likeli-hood} & \textbf{Impact} & \textbf{Mitigation}\\ \hline
+\textbf{Risk} & \textbf{Likeli\-hood} & \textbf{Impact} & \textbf{Mitigation}\\ \hline
 The detector overfits to nearly identical video frames & High & High & Lower learning rate, stronger augmentation, early stopping; validation on videos never used for training.\\ \hline
 Test data leaks into training or tuning & Medium & High & Tune on validation data only; use each test set once per frozen configuration; move to the official splits, whose test videos are never trained on.\\ \hline
 The evaluation code is wrong & Medium & High & Reproduce the published UAVDT baseline table with our evaluator; cross-check against TrackEval; unit tests on cases with known answers.\\ \hline
-A change breaks the tracker unnoticed & Medium & High & 339 automated tests; byte-identical output required after any change that should not alter results.\\ \hline
+A change breaks the tracker unnoticed & Medium & High & 349 automated tests; byte-identical output required after any change that should not alter results.\\ \hline
 GPU memory is too small for a model or input size & High & Medium & Measure memory before each long run; reduce the batch size (8 at 640 pixels, 4 at 960).\\ \hline
 A library cannot be built (the Mamba package) & Occurred & Low & The module it serves is not used in the final system; stated as a limitation.\\ \hline
 Timing results depend on the state of the machine & High & Medium & Real-time runs on an idle machine on mains power; small differences are not interpreted.\\ \hline
