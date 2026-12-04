@@ -5,26 +5,26 @@
 
 \textbf{Investigative technique involved: Experimental.}
 
-The project is a machine-learning system whose design was decided by
-controlled experiments. Every design question was put as a hypothesis with an
+The project is a machine-learning system whose design is decided by
+controlled experiments. Every design question is put as a hypothesis with an
 independent variable (one component or setting, switched on or off, or given
 a different value) and dependent variables (the tracking metrics MOTA, IDF1
-and HOTA, the number of identity switches, and the speed). The control was
+and HOTA, the number of identity switches, and the speed). The control is
 always the same system without the change, run on the same validation
-videos. A typical hypothesis was: ``on frames without a detector, the motion
-prediction is a better box than the crop network's output''. It was tested by
+videos. A typical hypothesis is: ``on frames without a detector, the motion
+prediction is a better box than the crop network's output''. It is tested by
 running three versions of the tracking frame that differ in that one respect
 and comparing them. This is the experimental technique: an organised
 investigation with a control, designed to test a hypothesis.
 
-The methodology that follows from it has five rules, which we kept for the
+The methodology that follows from it has five rules, which hold for the
 whole project.
 
 \emph{One change at a time.} A candidate change is switched on alone and
 compared with the system without it. Two changes are never introduced
 together, so every gain or loss can be attributed. Where two components might
 interact (the confidence-weighted update and camera-motion compensation), all
-four combinations were run.
+four combinations are run.
 
 \emph{Validation data decides; test data reports.} Thresholds and design
 choices are selected on the validation split. A test split is used once, for
@@ -33,17 +33,17 @@ whatever it is.
 
 \emph{Unchanged means identical.} When code is changed for speed or
 structure, the tracking output on the whole validation split must stay
-byte-identical to a stored reference. This turned many silent errors into
+byte-identical to a stored reference. This turns many silent errors into
 visible ones.
 
-\emph{Negative results are kept.} Changes that did not help (appearance
+\emph{Negative results are kept.} Changes that do not help (appearance
 matching, re-balancing the crop network's loss, a confidence-weighted update
 on tracking frames, an affine camera model, choosing detection frames from
 on-board signals, single-dataset detectors) are recorded with their numbers,
 because they constrain later designs.
 
 \emph{The measuring instrument is checked first.} Before results on the
-official benchmark data were trusted, the evaluator itself was tested against
+official benchmark data are trusted, the evaluator itself is tested against
 numbers published by others (Section~\ref{sec:evalcheck}).
 
 The comparative technique also appears, in a supporting role: the final
@@ -63,7 +63,7 @@ unmatched. Matched tracks are updated with a measurement noise that shrinks
 as detection confidence grows; unmatched strong detections start new tracks.
 
 \textbf{Tracking branch (two frames in three).} No detector runs. Every
-track is predicted forward. For tracks that the detector missed at the last
+track is predicted forward. For tracks that the detector does not find at the last
 detection frame, a small crop network (FELNet) looks at a $64\times64$ crop
 at the predicted position and decides whether the vehicle is still there. The
 box that is reported, and from which the track continues, is the motion
@@ -79,13 +79,13 @@ protected by a Reed--Solomon erasure code and sent; the UAV keeps tracking
 while it waits, and when the boxes return it rewinds its tracker to the frame
 they belong to, applies them, and replays the frames since.
 
-Chapter~\ref{ch:design} gives the design and Section~\ref{sec:working} the
+Chapter~\ref{ch:design} gives the design and Section~\ref{sec:algorithms} the
 algorithms.
 
 \section{Work Breakdown Structure}
 
 Table~\ref{tab:wbs} gives the work packages of the project and what each
-produced.
+produces.
 
 \begin{table}[!htbp]
 \caption{Work breakdown structure}

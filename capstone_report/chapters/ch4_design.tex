@@ -121,9 +121,7 @@ Class of a track & confidence-weighted vote & ours\\
 \end{tabular}
 \end{table}
 
-\section{Design Level Diagrams}
-
-\subsection{Life cycle of a track}
+\section{Life Cycle of a Track}
 
 Fig.~\ref{fig:states} is the state diagram of a track. A detection that
 matches no track starts a \emph{tentative} track. A tentative track that goes
@@ -152,7 +150,7 @@ passes behind a bridge keeps its identity.
 \label{fig:states}
 \end{figure}
 
-\subsection{Modules and their relations}
+\section{Modules and Their Relations}
 
 Table~\ref{tab:modules} lists the packages of the code and what each is
 responsible for. The dependencies run one way: the pipeline uses the models
@@ -178,7 +176,7 @@ data layer, so it is tested on synthetic boxes without loading a network.
 \end{tabular}
 \end{table}
 
-\subsection{Deployment view}
+\section{Deployment View}
 
 Fig.~\ref{fig:split} shows the split deployment. The detector is the heaviest
 component and is needed on one frame in three; everything else is light. The
@@ -241,7 +239,7 @@ Section~\ref{sec:screens}.
 
 In the tracker view each confirmed vehicle is drawn with a coloured box, its
 identity number and a short trail of its recent positions. A panel in the
-corner gives the frame number, whether the frame was a detection frame or a
+corner gives the frame number, whether the frame is a detection frame or a
 tracking frame, the number of tracks and identities so far, and the
 processing speed. The space bar pauses, \texttt{N} steps one frame,
 \texttt{S} slows the video down and \texttt{Q} quits.

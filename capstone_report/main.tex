@@ -39,6 +39,7 @@
 \usepackage{microtype}
 \usepackage{fancyvrb}
 \usepackage{placeins}
+\usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
 
 \graphicspath{{figures/}}
@@ -47,7 +48,7 @@
 % Project and team details. Replace every placeholder.
 %------------------------------------------------------------------
 \newcommand{\ProjectTitle}{Multi-Vehicle Tracking from UAV Video with Periodic Detection and Motion-Predicted Tracking Frames}
-\newcommand{\CPGNo}{81}
+\newcommand{\CPGNo}{CPG 2026-81}
 \newcommand{\ReportMonthYear}{December 2026}
 \newcommand{\Programme}{BE Third Year -- BE CoE/CSE}
 \newcommand{\MentorName}{Dr. Manpreet Singh}
@@ -90,17 +91,18 @@
 \setlength{\@fpbot}{0pt plus 1fil}
 \makeatother
 
-% Chapter name: 16 pt bold, right aligned, thick rule below (as in the template).
+% Chapter name: 16 pt bold, left aligned, chapter number before it, thick rule
+% below. Every heading is left aligned.
 \titleformat{\chapter}[block]
-  {\raggedleft\bfseries\fontsize{16}{19}\selectfont}{}{0pt}{}
+  {\raggedright\bfseries\fontsize{16}{19}\selectfont}{\thechapter}{0.8em}{}
   [\vspace{4pt}{\titlerule[3pt]}]
 \titlespacing*{\chapter}{0pt}{-24pt}{22pt}
 % Headings: 14 pt bold.
-\titleformat{\section}{\centering\bfseries\fontsize{14}{17}\selectfont}{\thesection}{0.6em}{}
+\titleformat{\section}{\raggedright\bfseries\fontsize{14}{17}\selectfont}{\thesection}{0.6em}{}
 \titlespacing*{\section}{0pt}{14pt}{4pt}
-\titleformat{\subsection}{\bfseries\normalsize}{\thesubsection}{0.6em}{}
+\titleformat{\subsection}{\raggedright\bfseries\normalsize}{\thesubsection}{0.6em}{}
 \titlespacing*{\subsection}{0pt}{10pt}{2pt}
-\titleformat{\subsubsection}{\bfseries\itshape\normalsize}{\thesubsubsection}{0.6em}{}
+\titleformat{\subsubsection}{\raggedright\bfseries\itshape\normalsize}{\thesubsubsection}{0.6em}{}
 \titlespacing*{\subsubsection}{0pt}{8pt}{0pt}
 \setcounter{secnumdepth}{3}
 \setcounter{tocdepth}{3}

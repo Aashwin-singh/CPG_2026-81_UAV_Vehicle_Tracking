@@ -2,21 +2,20 @@
 \label{ch:req}
 
 \section{Literature Survey}
+\label{sec:litsurvey}
 
-\subsection{Related Work}
-
-\textbf{Tracking by detection.} SORT~\cite{bewley2016sort} set the pattern
+\textbf{Tracking by detection.} SORT~\cite{bewley2016sort} sets the pattern
 that most later trackers follow. Each track carries a constant-velocity
 Kalman filter~\cite{kalman1960}. For every frame the tracks are predicted
 forward, a cost matrix of box overlap is built between predictions and
 detections, and the Hungarian algorithm~\cite{kuhn1955hungarian} assigns
-detections to tracks. DeepSORT~\cite{wojke2017deepsort} added an appearance
+detections to tracks. DeepSORT~\cite{wojke2017deepsort} adds an appearance
 feature from a re-identification network, a cascade that favours recently
 seen tracks, and tentative and confirmed track states.
-ByteTrack~\cite{zhang2022bytetrack} showed that low-confidence detections,
-which earlier trackers threw away, are often real objects that are partly
+ByteTrack~\cite{zhang2022bytetrack} shows that low-confidence detections,
+which earlier trackers throw away, are often real objects that are partly
 hidden, and that a second matching round with them recovers many broken
-tracks. StrongSORT~\cite{du2023strongsort} collected several refinements of
+tracks. StrongSORT~\cite{du2023strongsort} collects several refinements of
 DeepSORT, among them a Kalman update whose measurement noise depends on
 detection confidence and camera-motion compensation by image
 alignment~\cite{evangelidis2008ecc}. OC-SORT~\cite{cao2023ocsort} corrects the
@@ -57,9 +56,9 @@ server and tracks locally in the meantime. Because the server's answer
 describes an old frame, Glimpse keeps recent frames in an ``active cache'' and
 re-runs its tracker through them when the answer arrives. Liu \emph{et
 al.}~\cite{liu2019edgear} reduce the cost of sending frames for edge-assisted
-detection. Li \emph{et al.}~\cite{li2020streaming} proposed scoring a
+detection. Li \emph{et al.}~\cite{li2020streaming} propose scoring a
 real-time system by comparing the state of the world at each instant with the
-most recent output the system had finished by then, so that latency is
+most recent output the system has finished by then, so that latency is
 charged to accuracy.
 
 \textbf{Link emulation and erasure coding.}
@@ -73,7 +72,7 @@ the Cauchy construction~\cite{blomer1995cauchy} gives a simple systematic
 form.
 
 Table~\ref{tab:litsurvey} lists the papers studied by each team member, the
-tools each paper uses and what we took from it.
+tools each paper uses and what we take from it.
 
 {\setstretch{1.0}\tabfont
 \setlength{\tabcolsep}{3pt}
@@ -118,23 +117,24 @@ tools each paper uses and what we took from it.
 \end{longtable}
 }
 
-\subsection{Research Gaps of Existing Literature}
+The gaps that these papers leave, each of which this project addresses,
+are stated with their references in Section~\ref{sec:gaps}.
 
-Read together, the papers of Table~\ref{tab:litsurvey} leave six gaps, stated
-with references in Section~1.3 and summarised here.
-
-\begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
-  \item What a periodic-detection tracker should do on the frames without a
-  detector has not been measured against the simplest option.
-  \item Appearance matching is assumed to help on small aerial vehicles.
-  \item Splits and scoring rules differ between papers, so results are hard
-  to compare.
-  \item Trackers are evaluated offline, not with a camera that does not wait,
-  a small on-board computer and a network.
-  \item The detection link is not protected against packet loss.
-  \item The timing rules of periodic-detection trackers assume a fixed
-  detection interval, which a remote detector breaks.
-\end{enumerate}
+\textbf{How our work relates to this literature.} Our work builds on the JMDST framework~\cite{she2026jmdst}: we keep its
+central idea, a detector on every third frame and single-target localisation
+in between, together with its track life cycle and thresholds. It differs
+from that work in what the measurements lead us to change. Matching uses box
+overlap instead of appearance; the update is weighted by detection
+confidence and the camera's motion is compensated, as in
+StrongSORT~\cite{du2023strongsort}; weak detections get a second round, as in
+ByteTrack~\cite{zhang2022bytetrack}; and on tracking frames the reported and
+retained box is the motion prediction, with the crop network left only the
+task of deciding whether the target is still present. Beyond the tracker, the
+work adds what the tracking papers leave out: evaluation under the official
+rules of both benchmarks with a checked evaluator, and a deployment study
+that takes the late-result replay of Glimpse~\cite{chen2015glimpse} and the
+streaming-perception scoring of Li \emph{et al.}~\cite{li2020streaming} into
+a multi-object tracker with a protected link.
 
 \subsection{Detailed Problem Analysis}
 
@@ -150,12 +150,12 @@ overlapping boxes, and night and fog lower the contrast.
 ways: a detection is missing and the track is lost, two vehicles are confused
 with each other, or the track drifts away from its vehicle and the next
 detection starts a new identity. Our analysis of identity switches
-(Section~\ref{sec:res-switches}) showed that the third cause dominated in the
-first version of the system: 94\% of switches on UAVDT followed a loss of the
-target and only 6\% were confusions.
+(Section~\ref{sec:res-switches}) shows that the third cause dominates in the
+first version of the system: 94\% of switches on UAVDT follow a loss of the
+target and only 6\% are confusions.
 
-\textbf{The moving camera.} The motion model assumes a still camera. When the
-UAV turns, every vehicle moves in the image together, and tracks that do not
+\textbf{The moving camera.} The Kalman motion model describes motion in image
+coordinates, as a still camera would see it. When the UAV turns, every vehicle moves in the image together, and tracks that do not
 account for it lose their targets.
 
 \textbf{Cost and deployment.} The detector takes most of the computing time.
@@ -166,8 +166,8 @@ packet loss, almost a third of the frames do not.
 
 \subsection{Survey of Tools and Technologies Used}
 
-Table~\ref{tab:toolsurvey} compares the tools we considered for each part of
-the system and states the one we chose.
+Table~\ref{tab:toolsurvey} compares the tools considered for each part of
+the system and states the one chosen.
 
 \begin{table}[htbp]
 \caption{Tools and technologies considered}
@@ -190,45 +190,19 @@ Testing & unittest, pytest & Python's built-in unittest: no extra dependency.\\ 
 \end{tabular}
 \end{table}
 
-\subsection{Summary}
-
-Our work builds on the JMDST framework~\cite{she2026jmdst}: we keep its
-central idea, a detector on every third frame and single-target localisation
-in between, together with its track life cycle and thresholds. It differs
-from that work in what the measurements led us to change. Matching uses box
-overlap instead of appearance; the update is weighted by detection
-confidence and the camera's motion is compensated, as in
-StrongSORT~\cite{du2023strongsort}; weak detections get a second round, as in
-ByteTrack~\cite{zhang2022bytetrack}; and on tracking frames the reported and
-retained box is the motion prediction, with the crop network left only the
-task of deciding whether the target is still present. Beyond the tracker, the
-work adds what the tracking papers leave out: evaluation under the official
-rules of both benchmarks with a checked evaluator, and a deployment study
-that takes the late-result replay of Glimpse~\cite{chen2015glimpse} and the
-streaming-perception scoring of Li \emph{et al.}~\cite{li2020streaming} into
-a multi-object tracker with a protected link.
-
 \section{Software Requirements Specification}
 
-\subsection{Introduction}
-
-\subsubsection{Purpose}
-
-This specification states what the UAV vehicle-tracking software must do and
+\textbf{Purpose.} This specification states what the UAV vehicle-tracking software must do and
 under which conditions. It covers the tracker, its training and evaluation
 tools, the deployment simulation and the demonstration program.
 
-\subsubsection{Intended Audience and Reading Suggestions}
-
-The document is written for the project team, the faculty mentor and the
+\textbf{Intended audience.} The document is written for the project team, the faculty mentor and the
 evaluation panel, and for anyone who continues the work. Readers who want the
-method should read Chapter~\ref{ch:design} and Section~\ref{sec:working};
+method should read Chapter~\ref{ch:design} and Section~\ref{sec:algorithms};
 readers who want to run the software should start with
 Section~\ref{sec:screens} and the README file of the repository.
 
-\subsubsection{Project Scope}
-
-The software takes UAV video (a folder of frames or a video file) and writes,
+\textbf{Scope.} The software takes UAV video (a folder of frames or a video file) and writes,
 for each frame, the bounding box, identity and class of every tracked
 vehicle. It includes the scripts that prepare the data, train the two
 networks and score the output, a simulation of the split between a UAV and a
@@ -237,16 +211,13 @@ built on the tracks are outside its scope.
 
 \subsection{Overall Description}
 
-\subsubsection{Product Perspective}
-
-The product is a stand-alone software system. It depends on two public
+\textbf{Product perspective.} The product is a stand-alone software system. It depends on two public
 datasets for training and evaluation and on open-source libraries. Its tracker
 receives its detector as a replaceable component, which is what allows the
 same tracker to run with a local detector, with a detector on a ground
 station, and with recorded detections.
 
-\subsubsection{Product Features}
-
+\textbf{Product features.}
 \begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
   \item F1: Convert VisDrone2019-MOT and UAVDT into one annotation format,
   for our own or for the official splits.
@@ -265,17 +236,14 @@ station, and with recorded detections.
 
 \subsection{External Interface Requirements}
 
-\subsubsection{User Interfaces}
-
-All tools are command-line programs with named options and built-in help.
+\textbf{User interfaces.} All tools are command-line programs with named options and built-in help.
 The demonstration is started from a menu (\texttt{final\_demo.bat}) in which
 one key selects a step. The tracker view is an OpenCV window that shows the
 video with a box, identity and short trail for every vehicle, and a panel
-with the frame number, the branch that ran, the number of tracks and the
+with the frame number, the branch that runs, the number of tracks and the
 speed. Keys pause, step, slow down and quit.
 
-\subsubsection{Hardware Interfaces}
-
+\textbf{Hardware interfaces.}
 \begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
   \item A CUDA-capable GPU for training and for the detector at full speed.
   Training needs about 8\,GB of GPU memory.
@@ -285,22 +253,19 @@ speed. Keys pause, step, slow down and quit.
   machine; the same code runs across two machines.
 \end{itemize}
 
-\subsubsection{Software Interfaces}
-
-Windows 11 or Linux; Python 3.11; PyTorch 2 with CUDA; Ultralytics 8 for
+\textbf{Software interfaces.} Windows 11 or Linux; Python 3.11; PyTorch 2 with CUDA; Ultralytics 8 for
 the detector; OpenCV for image input, output and alignment; NumPy and SciPy;
 py-motmetrics for the CLEAR MOT metrics. Results are exchanged as text files
 in MOTChallenge format and as JSON.
 
 \subsection{Other Non-functional Requirements}
 
-\subsubsection{Performance Requirements}
-
+\textbf{Performance.}
 \begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
   \item The detector shall run on at most one frame in three by default.
   \item On the development laptop the complete pipeline shall run at or
   above the camera rate of 30 frames per second on UAVDT. The first version
-  of the system, with a detector input of 640 pixels, ran at 66 frames per
+  of the system, with a detector input of 640 pixels, runs at 66 frames per
   second on UAVDT and 33 on VisDrone.
   \item A detection reply that arrives after its deadline (150\,ms by
   default) shall be discarded, and the frame handled by the tracking branch.
@@ -308,24 +273,20 @@ in MOTChallenge format and as JSON.
   give the same output file.
 \end{itemize}
 
-\subsubsection{Safety Requirements}
-
-The software controls no aircraft and no actuator. Its output must not be
+\textbf{Safety.} The software controls no aircraft and no actuator. Its output must not be
 used as the only input to a safety decision. A failure of the detection link
 must not stop the tracker: targets are carried by the motion model until
 detections return.
 
-\subsubsection{Security Requirements}
-
-The simulation runs on the local machine. On a real link the datagrams would
+\textbf{Security.} The simulation runs on the local machine. On a real link the datagrams would
 need authentication and encryption, which are outside the scope of this
 project. The datasets are public research data; no personal data is
 collected, and identities are numbers attached to vehicles, not to people.
 
 \section{Cost Analysis}
 
-The project was completed without any purchase. Table~\ref{tab:cost} lists
-what was used.
+The project needs no purchase. Table~\ref{tab:cost} lists
+what is used.
 
 \begin{table}[htbp]
 \caption{Resources used and their cost to the project}
@@ -343,7 +304,7 @@ Documentation & \LaTeX{} (MiKTeX), GitHub (free plan): free & None\\ \hline
 \end{table}
 
 A real deployment would add an aircraft with a camera, an on-board computer,
-a radio link and a ground computer with a GPU. Choosing that hardware was
+a radio link and a ground computer with a GPU. Choosing that hardware is
 outside the scope of this project, so its cost is not estimated here; the
 deployment study measures instead how much computing power the UAV needs
 (Section~\ref{sec:res-deploy}), which is the figure such a choice would start
@@ -351,7 +312,7 @@ from.
 
 \section{Risk Analysis}
 
-Table~\ref{tab:risk} lists the risks we identified and how each was handled.
+Table~\ref{tab:risk} lists the risks identified and how each is handled.
 
 \begin{table}[htbp]
 \caption{Risk analysis}
@@ -365,7 +326,7 @@ Test data leaks into training or tuning & Medium & High & Tune on validation dat
 The evaluation code is wrong & Medium & High & Reproduce the published UAVDT baseline table with our evaluator; cross-check against TrackEval; unit tests on cases with known answers.\\ \hline
 A change breaks the tracker unnoticed & Medium & High & 349 automated tests; byte-identical output required after any change that should not alter results.\\ \hline
 GPU memory is too small for a model or input size & High & Medium & Measure memory before each long run; reduce the batch size (8 at 640 pixels, 4 at 960).\\ \hline
-A library cannot be built (the Mamba package) & Occurred & Low & The module it serves is not used in the final system; stated as a limitation.\\ \hline
+A library cannot be built (the Mamba package) & Certain & Low & The module it serves is not used in the final system; stated as a limitation.\\ \hline
 Timing results depend on the state of the machine & High & Medium & Real-time runs on an idle machine on mains power; small differences are not interpreted.\\ \hline
 Loss of work & Low & High & Git with a remote repository, and a separate backup of the frozen system.\\ \hline
 The schedule slips & Medium & Medium & A staged plan with gates; at each gate the system as it stands can be presented.\\ \hline

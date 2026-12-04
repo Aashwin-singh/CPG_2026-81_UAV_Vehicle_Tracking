@@ -8,7 +8,64 @@ stands, and what to do next. Details behind every number are in
 
 ---
 
-## Update, 2026-11-16 late evening (read this first)
+## Update, 2026-12-04 (READ THIS FIRST; it supersedes the older sections)
+
+Final evaluation is **5 December 2026**. The work now is finishing the
+capstone report, slides, poster and video. No new experiments.
+
+**System frozen and tested.** The configuration in section 5.1 below was
+frozen. Its single run on the official test sets (30 Nov, output in
+`outputs/official/test_final/`, recorded in `project_log.md`):
+
+| Official test | MOTA | IDF1 | HOTA | IDs | FPS |
+|---|---:|---:|---:|---:|---:|
+| UAVDT test (20 videos) | 51.4 | 72.5 | 55.3 | 169 | 52.8 |
+| VisDrone test-dev, 4 vehicle classes (17 videos) | 49.0 | 65.3 | 51.2 | 258 | 36.2 |
+
+UAVDT is second among published trackers compared (AMOT, AAAI 2026, 55.1 /
+74.7 is ahead; MM-Tracker 51.4 / 68.9 equal MOTA, lower IDF1). VisDrone is
+numerically above AMOT (46.0 / 61.4) but not comparable: theirs is five
+classes with pedestrians. UAVDT test is far below validation (77.4) partly
+because the test ground truth leaves many visible vehicles unlabelled (report
+Fig. 18, video M1101). The overnight run of 16-17 Nov (agnostic NMS, masked
+detector, CMC width) was analysed but **not adopted**; see the log.
+
+**Capstone report** (`capstone_report/`, compile locally with MiKTeX:
+pdflatex, bibtex, pdflatex x2; about 84 pages; no red TO FILL left).
+Changes made with the professor in this period:
+* Layout: left-aligned headings, chapter numbers in headings, ragged-right
+  table columns, float placement, fewer headings (empty or duplicate ones
+  merged; "Related Work" merged into "Literature Survey"; SRS sub-sub-sections
+  turned into bold run-in paragraphs; chapter 5 flattened).
+* No word "assumption" anywhere (Section 1.5 is "Operating Conditions and
+  Constraints").
+* **Present tense throughout** ("the project implements", never "implemented").
+  Keep it that way in any new text.
+* Every equation has a citation next to it.
+* **Objectives:** exactly the professor's four, verbatim, in Section 1.7. Do
+  not reword them. Table 26 (validation of objectives) follows them; objective
+  4 status is "Met; paper in progress".
+* CPG number format: **CPG 2026-81** (`\CPGNo` in `main.tex`).
+* Programme line stays "BE Third Year -- BE CoE/CSE" (user's decision).
+* SDG and WP mapping are **not** in the report; their printouts come from the
+  college portal. The texts written for them are kept at the end of `Meet.md`.
+* Appendix B holds pages 1-3 of the Turnitin report
+  (`figures/plagiarism_summary.pdf`; 13% overall similarity). The Turnitin
+  run was on the 1 Dec version of the report.
+* New references: STCMOT, AMOT, RFC 768, RFC 791.
+
+**Other files:** `Meet.md` (briefing for meetings, results to quote, likely
+questions, the four-day plan, SDG/WP texts). The research paper is postponed
+("we will write it later"); the old draft `report/` is deleted from the tree
+but recoverable with `git checkout 355017f -- report`.
+
+**Still open:** update the slides (`presentation/`) and poster (`poster/`)
+with the test results and the professor's four objectives (check poster size:
+guidelines say A3 landscape, file is A1); record the video (guideline points
+in `Meet.md`); attach the portal's SDG/WP mapping printout to the printed
+report; rehearsal and backups; push to GitHub only when the user says so.
+
+## Update, 2026-11-16 late evening
 
 * **Committed:** `0bcaab9` and `355017f` on `async-detection` (local, not
   pushed). Section 4 below describes the state before these commits.

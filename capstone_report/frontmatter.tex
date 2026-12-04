@@ -20,7 +20,7 @@
 \vspace{0.14in}
 {\bfseries\fontsize{14}{18}\selectfont \Programme\par}
 \vspace{0.12in}
-{\bfseries\fontsize{14}{18}\selectfont CPG No: \CPGNo\par}
+{\bfseries\fontsize{14}{18}\selectfont \CPGNo\par}
 \vspace{0.2in}
 {\fontsize{14}{18}\selectfont
 Under the Mentorship of\par
@@ -48,8 +48,8 @@ project builds a multi-vehicle tracking system for UAV video on the JMDST
 framework~\cite{she2026jmdst}, which runs an object detector only on every
 third frame and follows the targets cheaply on the frames in between.
 
-We implemented the framework ourselves and then changed it one step at a
-time, measuring every step on validation data. Six changes were kept: a
+We implement the framework ourselves and then change it one step at a
+time, measuring every step on validation data. Six changes are kept: a
 better-trained YOLOv11m detector, matching by box overlap in place of
 appearance features, a confidence-weighted Kalman update, camera-motion
 compensation, a second matching round for weak detections, and, on the frames
@@ -57,9 +57,9 @@ without a detector, keeping the motion prediction as the target position
 where the base method uses the output of a small crop network. The last
 change alone removes most identity switches.
 
-The system was evaluated in two phases. In the first, on our own held-out
-split, it reached a HOTA of 61.4 on UAVDT and 54.7 on VisDrone2019. In the
-second we moved to the official benchmark splits and the official scoring
+The system is evaluated in two phases. In the first, on our own held-out
+split, it reaches a HOTA of 61.4 on UAVDT and 54.7 on VisDrone2019. In the
+second it moves to the official benchmark splits and the official scoring
 rules, after checking our evaluator against the published UAVDT baseline
 table and the TrackEval tool. On the official validation data the system
 reaches MOTA 77.4, IDF1 85.7 and HOTA 66.0 on UAVDT, and MOTA 34.7, IDF1 58.5
@@ -125,17 +125,17 @@ TIET, Patiala\\
 \frontchapter{ACKNOWLEDGEMENT}
 
 We would like to express our thanks to our mentor, \MentorName. Our mentor
-has been of great help in this project and a constant source of technical
-guidance, and encouraged us to keep developing the system while writing it
+is of great help in this project and a constant source of technical
+guidance, and encourages us to keep developing the system while writing it
 up.
 
 We are also thankful to the entire faculty and staff of the Computer Science and
-Engineering Department, and to our friends who gave their time and helped us
+Engineering Department, and to our friends who give their time and help us
 in many ways towards the completion of this project. We thank all those who
 have contributed, directly or indirectly, to this work.
 
 Lastly, we would like to thank our families for their love and
-encouragement. They always wanted the best for us, and we are grateful for
+encouragement. They always want the best for us, and we are grateful for
 their support.
 
 \vspace{0.25in}
@@ -203,7 +203,6 @@ MOTA & Multiple Object Tracking Accuracy\\ \hline
 MOTP & Multiple Object Tracking Precision\\ \hline
 NMS & Non-Maximum Suppression\\ \hline
 NSA & Noise Scale Adaptive (Kalman filter)\\ \hline
-SDG & Sustainable Development Goal\\ \hline
 SO & Student Outcome\\ \hline
 SRS & Software Requirements Specification\\ \hline
 SSI & Small-Sized Image (the 64 by 64 crop given to FELNet)\\ \hline

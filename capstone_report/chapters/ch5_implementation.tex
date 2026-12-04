@@ -3,42 +3,41 @@
 
 \section{Experimental Setup}
 
-All training and all experiments ran on one laptop with an Intel Core
+All training and all experiments run on one laptop with an Intel Core
 i9-14900HX processor and an NVIDIA RTX 4070 Laptop GPU with 8\,GB of memory,
 under Windows 11, with Python 3.11, PyTorch 2 and Ultralytics 8.
 
-The system was evaluated in two phases, and every table in this chapter says
+The system is evaluated in two phases, and every table in this chapter says
 which phase it belongs to.
 
 \textbf{Phase I: our own splits.} The JMDST paper states how many sequences
-it uses for training, validation and testing but not which ones. We followed
-its counts and drew the sequences at random with a fixed seed. All
-development up to the first held-out test used these splits. We found later
-that the training part contains some official benchmark test sequences, so
+it uses for training, validation and testing but not which ones. Phase~I
+follows its counts and draws the sequences at random with a fixed seed. All
+development up to the first held-out test uses these splits. The training
+part of these splits contains some official benchmark test sequences, so
 Phase~I results are valid held-out results but cannot be placed beside
 numbers measured on the official test sets.
 
-\textbf{Phase II: the official benchmark splits.} We then rebuilt the data
-from the official splits of both benchmarks, retrained the detector and
-FELNet on the official training data only, implemented the official scoring
-rules of each benchmark, checked the evaluator, and tuned and ablated the
-system again on the official validation data. The official test sets were
-used for a single run of the frozen system, on 30 November 2026
+\textbf{Phase II: the official benchmark splits.} Phase~II rebuilds the data
+from the official splits of both benchmarks, retrains the detector and
+FELNet on the official training data only, implements the official scoring
+rules of each benchmark, checks the evaluator, and tunes and ablates the
+system again on the official validation data. The official test sets are
+used for a single run of the frozen system, made on 30 November 2026
 (Section~\ref{sec:res-test2}).
 
-\textbf{Protocol in both phases.} Every setting was chosen on validation
-data. Each candidate change was switched on alone and compared with the same
+\textbf{Protocol in both phases.} Every setting is chosen on validation
+data. Each candidate change is switched on alone and compared with the same
 system without it. A test split is used once, for a frozen configuration.
 Offline runs are deterministic and are reported from a single run. Real-time
-runs depend on timing; each was run once on an idle machine, and differences
+runs depend on timing; each is run once on an idle machine, and differences
 of about one HOTA point between real-time configurations are not given
 weight. Real-time experiments use a 30 frames-per-second camera and, unless
 stated, a link with 10\,ms delay and 2\,ms jitter each way, 50\,Mbit/s and no
 loss.
 
-\section{Experimental Analysis}
-
-\subsection{Data}
+\section{Data}
+\label{sec:data}
 
 \textbf{Data sources.} Two public benchmarks are used:
 VisDrone2019-MOT~\cite{zhu2021visdrone}, recorded over Chinese cities with
@@ -64,7 +63,7 @@ Vehicle boxes, both together & 922,380 & 133,209 & & \\
 
 UAVDT has no official validation set. Its 20 test sequences are listed in the
 benchmark's toolkit; of the 30 training sequences, a seeded random sample of
-five is held out for tuning and never trained on. In Phase~I the splits were
+five is held out for tuning and never trained on. In Phase~I the splits are
 45/10/10 sequences for VisDrone and 12/3/8 for UAVDT, the latter from 23 of
 the 50 sequences.
 
@@ -94,7 +93,7 @@ the labels and used by the scoring rules.
 converted data (Fig.~\ref{fig:dataflow}). For the detector, every frame is
 exported with its boxes in the normalised centre format that YOLO expects.
 For FELNet, crops are cut on the fly: for a box of width $w$ and height $h$
-the crop is a square centred on the box, of side
+the crop is a square centred on the box, of side~\cite{she2026jmdst}
 \begin{equation}
 s=\sqrt{(1.3w+0.3h)(1.3h+0.3w)},
 \label{eq:crop}
@@ -130,7 +129,7 @@ is not centred.
 \label{fig:dataflow}
 \end{figure}
 
-\subsection{Performance Parameters}
+\section{Performance Parameters}
 \label{sec:metrics}
 
 A predicted box and a ground-truth box are paired if their IoU is at least
@@ -181,14 +180,12 @@ IoU of 0.5 (mAP50) and averaged over IoU 0.5 to 0.95 (mAP50--95).
 pipeline, measured with other programs closed and the laptop on mains power.
 \textbf{Deployment quality} uses the streaming-perception
 rule~\cite{li2020streaming}: camera frame $j$ is compared with the newest
-result that was finished by the capture time of frame $j$, so both latency
+result that is finished by the capture time of frame $j$, so both latency
 and skipped frames lower the score. For the link we also report the share of
 detection replies that arrive within their deadline.
 
 \section{Working of the Project}
 \label{sec:working}
-
-\subsection{Procedural Workflow}
 
 Fig.~\ref{fig:workflow} shows the workflow from raw data to results, and
 Fig.~\ref{fig:pipeline} in Chapter~\ref{ch:design} the processing of a single
@@ -255,35 +252,39 @@ scheduler then decides whether the frame is a detection frame. On a detection
 frame the detector's boxes are split into a strong pool (confidence of 0.55
 or more) and a weak pool (0.1 to 0.55); tracks are predicted, matched to the
 strong pool, the leftovers are offered the weak pool, matched tracks are
-updated, unmatched strong boxes start tentative tracks, and tracks that were
+updated, unmatched strong boxes start tentative tracks, and tracks that are
 missed too often are deleted. On a tracking frame the tracks are predicted,
-FELNet checks the tracks that the detector missed last time, and every track
+FELNet checks the tracks left unmatched at the last detection frame, and every track
 continues from its prediction. In both cases the frame's output is the list
-of confirmed tracks that were present on this frame.
+of confirmed tracks that are present on this frame.
 
-\subsection{Algorithmic Approaches Used}
+\section{Algorithmic Approaches Used}
+\label{sec:algorithms}
 
-\subsubsection{Detector}
+The system is built from the parts below, described in the order in which a
+frame passes through them.
+
+\subsection{Detector}
 
 The detector is YOLOv11m~\cite{ultralytics2024yolo11}, a single-stage
 detector of the YOLO family~\cite{redmon2016yolo}. It is trained on the
 training sequences of both datasets together, with four classes. Boxes with
 confidence below 0.55 are discarded and duplicates are removed by non-maximum
 suppression at an IoU of 0.2; both values are those of~\cite{she2026jmdst},
-and both were re-checked on validation data.
+and both are re-checked on validation data.
 
 The base framework trains the detector with default settings. Three
-departures mattered. We moved from the smallest model (YOLOv11n) to the
-medium one, the largest that trains on our 8\,GB GPU. We lowered the initial
-learning rate to 0.0025: with the default rate the medium model reached its
-best validation score in the first epoch and then declined. And in Phase~II
-we raised the input size from 640 to 960 pixels, because a UAVDT frame is
+departures matter. We move from the smallest model (YOLOv11n) to the
+medium one, the largest that trains on our 8\,GB GPU. We lower the initial
+learning rate to 0.0025: with the default rate the medium model reaches its
+best validation score in the first epoch and then declines. And in Phase~II
+we raise the input size from 640 to 960 pixels, because a UAVDT frame is
 1024 pixels wide and most vehicles in it are small. Training uses strong
 augmentation (mosaic, mix-up, copy-paste, rotation and scaling) and early
 stopping, because consecutive video frames are nearly identical and the
 detector overfits quickly.
 
-\subsubsection{FELNet}
+\subsection{FELNet}
 \label{sec:felnet}
 
 FELNet is the small network of~\cite{she2026jmdst}. It never sees the whole
@@ -296,7 +297,8 @@ $1\times1$ convolutions produce, for every anchor, an overlap vector
 $\mathbf{o}\in\mathbb{R}^4$, a confidence $C\in[0,1]$ and a unit-length
 embedding $\mathbf{E}\in\mathbb{R}^{16}$.
 
-The overlap vector encodes a box relative to an anchor. For an anchor
+The overlap vector~\cite{she2026jmdst} encodes a box relative to an anchor.
+For an anchor
 $[l_1,u_1,w_1,h_1]$ and an object box $[l_2,u_2,w_2,h_2]$, both given as
 left, top, width and height,
 \begin{equation}
@@ -321,8 +323,8 @@ for that anchor.
 Training follows~\cite{she2026jmdst}. An anchor is responsible for an object
 if the anchor's centre lies inside the object's box. Each training episode
 draws eight frames from one sequence at a random spacing of one to five
-frames and eight randomly shifted crops per frame. The loss is the sum of
-three root-mean-square terms,
+frames and eight randomly shifted crops per frame. The loss
+of~\cite{she2026jmdst} is the sum of three root-mean-square terms,
 \begin{equation}
 L=\lambda_1 L_E+\lambda_2 L_o+\lambda_3 L_C ,\qquad
 \lambda_1=\lambda_2=\lambda_3=1,
@@ -337,11 +339,11 @@ pairs of different vehicles ($T_{ij}=-1$). We train with Adam at a learning
 rate of $10^{-3}$ with cosine decay.
 
 In~\cite{she2026jmdst} FELNet has two roles: its box updates the track on
-tracking frames, and its embedding is used for matching. Our measurements led
+tracking frames, and its embedding is used for matching. Our measurements lead
 us to remove both. In the final system FELNet decides only whether a target
 is present on a tracking frame.
 
-\subsubsection{Motion model}
+\subsection{Motion model}
 
 Each track holds a Kalman filter~\cite{kalman1960} in the form used by
 DeepSORT~\cite{wojke2017deepsort}. The state is
@@ -351,7 +353,8 @@ DeepSORT~\cite{wojke2017deepsort}. The state is
 the box centre, aspect ratio and height with their rates of change. A
 detection measures the first four components. With the constant-velocity
 transition $\mathbf{F}$ and observation matrix
-$\mathbf{H}=[\mathbf{I}_4\;\mathbf{0}]$, prediction and update are
+$\mathbf{H}=[\mathbf{I}_4\;\mathbf{0}]$, prediction and update
+are~\cite{kalman1960}
 \begin{align}
 \mathbf{x}^-&=\mathbf{F}\mathbf{x}, &
 \mathbf{P}^-&=\mathbf{F}\mathbf{P}\mathbf{F}^{\top}+\mathbf{Q},\\
@@ -360,8 +363,8 @@ $\mathbf{H}=[\mathbf{I}_4\;\mathbf{0}]$, prediction and update are
 \mathbf{x}&=\mathbf{x}^-+\mathbf{K}(\mathbf{z}-\mathbf{H}\mathbf{x}^-), &
 \mathbf{P}&=\mathbf{P}^--\mathbf{K}\mathbf{S}\mathbf{K}^{\top}.
 \end{align}
-The noise matrices $\mathbf{Q}$ and $\mathbf{R}$ are diagonal and scale with
-the box height: the standard deviation is $h/20$ for position and height and
+The noise matrices $\mathbf{Q}$ and $\mathbf{R}$ are diagonal and, as in
+DeepSORT~\cite{wojke2017deepsort}, scale with the box height: the standard deviation is $h/20$ for position and height and
 $h/160$ for their velocities.
 
 On detection frames we use the confidence-weighted measurement noise of
@@ -373,22 +376,24 @@ detection of confidence $c$,
 \end{equation}
 so a confident detection moves the state further than a doubtful one.
 
-\subsubsection{Camera-motion compensation}
+\subsection{Camera-motion compensation}
 
-The filter assumes a fixed camera. To remove the motion of the UAV we
+The filter describes motion as a fixed camera would see it. To remove the
+motion of the UAV we
 estimate, for every frame, the Euclidean transform (rotation $\mathbf{A}$ and
 translation $\mathbf{t}$) that aligns the previous frame with the current
 one, using the ECC algorithm~\cite{evangelidis2008ecc} on greyscale images
 reduced to a quarter of their size, with at most 50 iterations. Before the
-prediction step, every track's centre is mapped to
+prediction step, as in StrongSORT~\cite{du2023strongsort}, every track's
+centre is mapped to
 $\mathbf{A}\mathbf{p}+\mathbf{t}$, its velocity to $\mathbf{A}\mathbf{v}$,
 and its covariance is transformed accordingly. If the alignment does not
 converge, the frame is processed without compensation.
 
-\subsubsection{Detection frame}
+\subsection{Detection frame}
 
 Algorithm~\ref{alg:detect} gives the detection frame. The cost of pairing
-track $i$ with detection $j$ is
+track $i$ with detection $j$ is, as in SORT~\cite{bewley2016sort},
 \begin{equation}
 d_{ij}=1-\iou(\hat{\mathbf{b}}_i,\mathbf{b}_j),
 \end{equation}
@@ -424,13 +429,13 @@ it.
 \end{algorithmic}
 \end{algorithm}
 
-\subsubsection{Tracking frame}
+\subsection{Tracking frame}
 \label{sec:trackbranch}
 
 Algorithm~\ref{alg:track} gives the tracking frame. Tracks fall into two
-groups. The base set $\mathcal{B}$ holds the tracks that were matched at the
+groups. The base set $\mathcal{B}$ holds the tracks that are matched at the
 last detection frame. The expansion set $\mathcal{E}$ holds confirmed tracks
-that were not; the detector may simply have missed them. A track of the
+that are not; the detector may simply have missed them. A track of the
 expansion set stays present only if FELNet reports a confidence of at least
 $c_1=0.9$ at its predicted position and its box does not duplicate another
 track. These rules and their thresholds are those of~\cite{she2026jmdst}.
@@ -466,7 +471,7 @@ can be measured: \emph{fuse} (the base behaviour), \emph{display} (the fused
 box is reported but the state continues from the prediction) and
 \emph{predict} (the final system).
 
-\subsubsection{Class of a track}
+\subsection{Class of a track}
 
 The official VisDrone rules score each class separately, so every reported
 box needs a class. Each detection that is matched to a track votes for its
@@ -474,7 +479,7 @@ class with its confidence, and the track reports the class with the largest
 total so far. Matching never reads the class. The rule is online: it uses
 only detections already seen.
 
-\subsubsection{Forward error correction}
+\subsection{Forward error correction}
 \label{sec:fec}
 
 A detection frame is compressed as JPEG (quality 90) and cut into datagrams
@@ -482,7 +487,8 @@ of at most 1400 bytes. A UAVDT frame needs 54 to 124 datagrams and a VisDrone
 frame about twice as many. Datagrams are sent over UDP and never
 retransmitted: a reply that arrives late is of no use. A frame is therefore
 usable only if all of its $n$ datagrams arrive. With independent loss
-probability $p$ per datagram,
+probability $p$ per datagram, the loss model of
+NetEm~\cite{hemminger2005netem}, the frame survives with probability
 \begin{equation}
 P_{\text{frame}}=(1-p)^{n}.
 \label{eq:survival}
@@ -497,7 +503,7 @@ data datagrams over the field $\mathrm{GF}(2^8)$, with coefficients from a
 Cauchy matrix~\cite{blomer1995cauchy}. Every square sub-matrix of a Cauchy
 matrix is invertible, so the receiver can rebuild the message from any $k$ of
 the $k+m$ datagrams. The message is lost only if more than $m$ datagrams are
-lost:
+lost~\cite{plank1997rs}, so it survives with probability
 \begin{equation}
 P_{\text{frame}}=\sum_{e=0}^{m}\binom{k+m}{e}p^{e}(1-p)^{k+m-e}.
 \label{eq:fec}
@@ -505,7 +511,7 @@ P_{\text{frame}}=\sum_{e=0}^{m}\binom{k+m}{e}p^{e}(1-p)^{k+m-e}.
 With $k=75$ and $\rho=0.1$ ($m=8$), Eq.~\eqref{eq:fec} gives more than 99.9\%
 at $p=2\%$.
 
-\subsubsection{Asynchronous detection}
+\subsection{Asynchronous detection}
 \label{sec:async}
 
 If the UAV waits for each reply, it processes nothing during the round trip,
@@ -541,20 +547,20 @@ which we check offline with an artificially delayed local detector. In
 \emph{coast} replay the tracks are only advanced by the Kalman prediction,
 which is cheaper.
 
-The last two lines of the algorithm were necessary. The tracker's rules
+The last two lines of the algorithm are necessary. The tracker's rules
 contain $\tau$: a track is confirmed after $\tau+1$ frames, and only tracks
 updated within $\tau+1$ frames are candidates for matching. These rules
-assume that a detection arrives every $\tau$ frames. With asynchronous
+hold only if a detection arrives every $\tau$ frames. With asynchronous
 detection the gap between applied detections is the round trip, not the
 request interval, so the rules are set from the measured gap.
 
-\subsection{Project Deployment}
+\section{Project Deployment}
 
-The deployment was shown in Fig.~\ref{fig:split}. It consists of four
+The deployment is shown in Fig.~\ref{fig:split}. It consists of four
 processes.
 
 \textbf{Camera.} Publishes frame $k$ at time $t_0+k/30$\,s into shared
-memory. The edge always takes the newest frame. Frames it was too busy to
+memory. The edge always takes the newest frame. Frames it is too busy to
 take are skipped; for each skipped frame the tracks are advanced by the
 Kalman prediction only.
 
@@ -574,21 +580,22 @@ of the channel to each direction. The model follows
 NetEm~\cite{hemminger2005netem} and reads the same configuration syntax. A
 datagram passes through a transmit buffer with tail drop, a transmitter that
 serialises it in $8(b+28)/r$ seconds for a payload of $b$ bytes at rate $r$
-bits per second, a loss stage, and a propagation delay with jitter. Loss is
+bits per second (28 bytes are the IPv4 and UDP
+headers~\cite{rfc791,rfc768}), a loss stage, and a propagation delay with jitter. Loss is
 either independent or follows the Gilbert--Elliott
 model~\cite{gilbert1960burst,elliott1963burst}, a two-state chain that moves
 from good to bad with probability $g$ per datagram and back with probability
 $r_b$; the mean loss is $g/(g+r_b)$ and the mean burst is $1/r_b$ datagrams.
 
 \textbf{Ground.} Receives a frame, runs the detector and returns the boxes,
-protected with the overhead the request carried. On a single laptop the edge
+protected with the overhead the request carries. On a single laptop the edge
 and the ground compete for one power budget, which two real machines would
 not; for sweeps the ground therefore answers from a table of precomputed
-detections, released after the time the detector took for that frame on an
-idle machine. We verified that this modelled ground gives the same tracking
+detections, released after the time the detector takes for that frame on an
+idle machine. We verify that this modelled ground gives the same tracking
 output as the live detector.
 
-\subsection{System Screenshots}
+\section{System Screenshots}
 \label{sec:screens}
 
 Fig.~\ref{fig:shot-tracker} is the live tracker view on a UAVDT clip, and
@@ -683,15 +690,13 @@ never stalls.}
 
 \section{Testing Process}
 
-\subsection{Test Plan}
-
 Testing has four levels, each answering a different question.
 
 \begin{enumerate}[leftmargin=*, itemsep=1pt, topsep=2pt]
   \item \textbf{Unit tests:} does each function do what it should? 349
   automated tests, run with one command, in about 30 seconds.
-  \item \textbf{Regression tests:} did a change alter results that it should
-  not have altered? The tracking output on the whole validation split is
+  \item \textbf{Regression tests:} does a change alter results that it should
+  not alter? The tracking output on the whole validation split is
   compared, byte for byte, with a stored reference.
   \item \textbf{Validation of the evaluator:} does our scoring agree with
   the scoring of others? Our evaluator is compared with the published UAVDT
@@ -716,8 +721,8 @@ ground nodes; asynchronous detection; the sweep and demonstration tools.
 Tests are written with the code they test and run before every commit. The
 tracking core is tested on synthetic boxes, without images or networks, so
 its tests are fast and exact. Model inference is replaced by small stand-ins
-wherever the logic around it is the thing under test. Whenever an error was
-found by other means, a test that reproduces it was added before the fix.
+wherever the logic around it is the thing under test. Whenever an error is
+found by other means, a test that reproduces it is added before the fix.
 Options that must not change behaviour by default are tested for exactly
 that: the output with the option off must equal the output before the option
 existed.
@@ -807,14 +812,14 @@ Total & 349\\
 \end{tabular}
 \end{table}
 
-\textbf{Regression.} Every refactoring kept the validation output
-byte-identical. The most recent example: adding a class to every track left
+\textbf{Regression.} Every refactoring keeps the validation output
+byte-identical. The most recent example: adding a class to every track leaves
 all 13 result files, 96,959 rows, identical in every box and identity.
 
 \textbf{Evaluator against the published UAVDT table.} The UAVDT toolkit
 ships the result files of eight trackers on four detectors for the 20
 official test sequences, and the benchmark paper~\cite{du2018uavdt}
-publishes their scores. We scored those files with our evaluator under the
+publishes their scores. We score those files with our evaluator under the
 toolkit's rules. In 30 of the 32 rows our MOTA and IDF1 are within 0.05 of
 the published values; false alarms and misses are identical in 18 rows and
 at most 10 boxes apart, of about 200,000, in the rest. For example, for
@@ -828,17 +833,17 @@ own score files imply.
 
 \textbf{Evaluator against TrackEval.} TrackEval is the reference
 implementation of HOTA. On the same boxes, MOTA, IDF1, false alarms and
-misses agree exactly. Our HOTA was slightly low, by 0.01 on UAVDT and 0.11 on
-VisDrone, because we paired boxes within a frame by overlap alone, while the
+misses agree exactly. Our original HOTA is slightly low, by 0.01 on UAVDT and 0.11 on
+VisDrone, because it pairs boxes within a frame by overlap alone, while the
 reference also weighs how consistently two identities overlap over the whole
-sequence. We added the reference pairing as an option; with it our HOTA,
+sequence. The reference pairing is added as an option; with it our HOTA,
 DetA and AssA agree with TrackEval to three decimals. Phase~I numbers use the
 original pairing and are therefore very slightly conservative; all Phase~II
 numbers use the reference pairing.
 
 \textbf{VisDrone rules.} The VisDrone toolkit ships no result files and needs
-MATLAB, which we do not have, so our implementation of its rules could not
-be compared with its output. It was written from the toolkit's source, is
+MATLAB, which we do not have, so our implementation of its rules cannot
+be compared with its output. It is written from the toolkit's source, is
 covered by 26 tests on hand-made cases, one per rule, and scores the
 validation ground truth against itself as exactly 100\% in every class.
 

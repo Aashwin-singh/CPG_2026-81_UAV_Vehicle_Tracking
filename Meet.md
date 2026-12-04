@@ -348,8 +348,9 @@ video for tracking).
    sets, or first add the small overnight improvements (one more day of
    validation runs and table updates)?
 2. **Title:** is the new title acceptable, or must it stay as in the proposal?
-3. **Objectives:** do the report's six objectives (Section 1.7) cover the four
-   approved in March?
+3. ~~Objectives~~ Answered 1 Dec: keep the four approved objectives. The
+   report now has exactly four (Section 1.7), in the proposal's order, with a
+   note on where the extra work belongs.
 4. **Research paper:** should we submit the paper somewhere, and is a draft
    enough for the evaluation?
 5. **Poster size and format:** A3 landscape (guidelines) or A1?
@@ -481,3 +482,150 @@ Eval  (5 Dec)    presentation, demo, viva
   saved deployment table.
 * **No time for the video:** record only the demo menu run with a short voice
   explanation; it still covers the guideline points.
+
+---
+
+## Appendix: SDG and WP significance (as pasted on the capstone portal, removed from the report on 3 Dec)
+
+**SDG 9 – Industry, Innovation and Infrastructure (targets 9.1 and 9.5)**
+
+Target 9.1 asks for reliable and resilient infrastructure, and target 9.5 for
+stronger research and technological capability. The project contributes to
+both. It builds a tool for monitoring road infrastructure from the air that
+needs little hardware on the aircraft: the detector runs on one frame in
+three, and it can be moved to a ground station while the UAV keeps tracking.
+Forward error correction and asynchronous detection keep the system working
+over a radio link with packet loss and delay, so the monitoring stays
+reliable in poor conditions. On the official UAVDT test set the system
+reaches a MOTA of 51.4 and an IDF1 of 72.5, second among the published
+trackers we compared with, and all code, tests and measurements are
+documented so that others can build on them.
+
+**SDG 11 – Sustainable Cities and Communities (target 11.2)**
+
+Target 11.2 calls for safe and sustainable transport systems and better road
+safety. Managing city traffic needs measurements: vehicle counts, flows,
+speeds and the paths vehicles take through junctions. Our tracker produces
+exactly these, as a box and a stable identity for every vehicle in every
+frame of UAV video. A UAV can be sent to a festival route, a junction under
+repair or a town without a camera network, where fixed sensors do not exist.
+Because the system keeps identities stable (169 identity switches over 16,592
+frames of the UAVDT test set), counts and paths taken from its output are
+dependable inputs for traffic planning and for making congested roads safer.
+
+**SDG 3 – Good Health and Well-Being (target 3.6)**
+
+Target 3.6 aims to halve deaths and injuries from road traffic accidents.
+Stable vehicle tracks make it possible to notice a vehicle that has stopped
+on a carriageway, a vehicle moving against the flow, or a queue building up
+behind an incident, and to send help sooner. A UAV can reach the scene of an
+accident faster than fixed infrastructure can be installed, and our system
+lets it track every vehicle in view in real time, at 52.8 frames per second
+on the UAVDT test set. The project does not build the incident alarms
+themselves; it provides the reliable tracking on which such road-safety tools
+depend.
+
+**SDG 4 – Quality Education (target 4.4)**
+
+Target 4.4 seeks more young people with relevant technical skills. The project
+required the team to learn and combine fields that are usually taught
+separately: deep learning and computer vision for detection, state estimation
+for the Kalman filter, communication engineering for the radio link and
+erasure coding, and software engineering for testing and evaluation. This
+knowledge was written up in an eight-part study guide with worked examples
+and shared through explanation sessions, so that every member can explain the
+whole system. The work also built practical skills in Python, PyTorch, Git,
+automated testing and \LaTeX that are used directly in industry.
+
+**Technologies Used**
+
+Deep learning for object detection (YOLOv11m), a convolutional crop network
+(FELNet), Kalman filtering, the Hungarian assignment, image alignment (ECC),
+UDP networking, Reed–Solomon forward error correction, network emulation,
+Python, PyTorch and OpenCV.
+**WP1 – Depth of knowledge required**
+
+The problem could not be solved without in-depth knowledge from several
+fields. Detecting small vehicles needed a deep convolutional detector
+(YOLOv11m) trained with a corrected learning rate and strong augmentation.
+Following them between detections needed state estimation: a Kalman filter
+with confidence-weighted measurement noise and camera-motion compensation by
+image alignment. Linking detections to tracks needed optimal assignment by
+the Hungarian algorithm. Protecting the radio link needed Reed–Solomon
+erasure coding over the finite field GF(2^8). Scoring needed the
+definitions of the CLEAR MOT, IDF1 and HOTA metrics and the official rules of
+two benchmarks, which we implemented from their definitions and checked
+against published results.
+
+**WP2 – Range of conflicting requirements**
+
+The system had to satisfy requirements that pull against each other. Accuracy
+improves when the detector runs on more frames and at a larger input size,
+but each extra detection costs computing power that a small UAV does not
+have, and on the ground it costs bandwidth and adds delay. Error correction
+protects against packet loss but adds overhead and round-trip time. We
+resolved these trade-offs by measurement: detecting on one frame in three
+loses no accuracy on UAVDT (HOTA 66.0 against 65.2 for every frame), 10\%
+parity removes almost all of the damage from random loss of up to 5\% at a
+cost of 0.3 HOTA, and an input of 960 pixels was kept because 1280 gave
+nothing more.
+
+**WP3 – Depth of analysis required**
+
+There was no obvious solution, and the base method's published design did not
+work best on our data. Every design question was stated as a hypothesis and
+tested on validation data, one change at a time, against the same system
+without it. An analysis of all identity switches showed that 94\% followed
+the loss of a target rather than a confusion between vehicles. This led to
+the project's central finding: the camera-compensated Kalman prediction is a
+better box between detections than the crop network's. Ablations then
+separated the effect of fusing that box from the effect of reporting it, and
+the result was confirmed on two datasets and under two scoring protocols.
+
+**WP4 – Familiarity of issues**
+
+The project dealt with issues that are rarely met in the tracking literature.
+Most trackers run a detector on every frame, so what to do on the frames
+without one had not been measured. Placing the detector on a ground station
+raised new problems: a detection frame split into many UDP packets is lost if
+any one packet is lost, and a reply that arrives late describes an old frame.
+The tracker's own timing rules, which expect a detection every third frame,
+made asynchronous detection worse until we made them follow the measured gap
+between detections. None of these issues had a ready solution to copy.
+
+**WP5 – Extent of applicable codes**
+
+No standard or code of practice covers a multi-vehicle tracker whose detector
+sits on a ground station behind a lossy radio link. Where standards exist, we
+followed them: the MOTChallenge result format, the official UAVDT and
+VisDrone evaluation protocols, the JPEG standard for frame compression, UDP
+over IPv4 for transport, IEEE 830 for the requirements specification and
+IEEE 829 for the test documentation. Everything outside them, including the
+link protocol, the error-correction scheme, the asynchronous rewind-and-replay
+design and the timing rules of the tracker, had to be designed by us and
+justified by measurement rather than by reference to a code.
+
+**WP6 – Extent of stakeholder involvement and conflicting requirements**
+
+The project drew on several engineering disciplines and had to respect the
+needs of different groups. Computer vision supplied the detector, control and
+estimation theory the Kalman filter, communication engineering the link model
+and the erasure code, and software engineering the testing discipline; the
+base paper itself comes from an aerospace journal. The intended users are
+traffic authorities and emergency services, who need dependable counts and
+fast incident detection, while the public needs privacy: the system tracks
+vehicles as numbered boxes and does not read number plates or identify
+people. No external stakeholders were involved directly, so this attribute is
+met only in part.
+
+**WP7 – Interdependence**
+
+The system is a set of interdependent parts that only work together. The
+detector's errors pass into the tracker; the motion model depends on
+camera-motion compensation; the matching depends on both; FELNet's role was
+set by what the motion model could do; and in the split deployment the
+tracker's timing rules depend on the link's delay and loss, which in turn
+depend on the error-correction overhead. A change in one part could improve
+or harm another, so the project was managed as a system: one change at a
+time, identical output after every refactoring, and 349 automated tests
+covering all parts.

@@ -6,46 +6,46 @@
 \begin{itemize}[leftmargin=*, itemsep=3pt, topsep=2pt]
   \item \textbf{A detector that overfits within one epoch.} Consecutive
   frames of a video are nearly identical, so tens of thousands of training
-  images contain far fewer independent examples. The medium detector reached
+  images contain far fewer independent examples. The medium detector reaches
   its best validation score in its first epoch. A lower learning rate,
-  stronger augmentation and early stopping were needed, and later we learned
-  to judge the detector separately on each dataset and without regard to
+  stronger augmentation and early stopping are needed, and the detector has
+  to be judged the detector separately on each dataset and without regard to
   class before reading its headline score.
   \item \textbf{Eight gigabytes of GPU memory.} The model size, the batch
-  size and the input size all had to fit one laptop GPU. Each long training
-  run was preceded by a short trial to make sure it would not fail overnight.
+  size and the input size all have to fit one laptop GPU. Each long training
+  run is preceded by a short trial to make sure it does not fail overnight.
   \item \textbf{A base method with missing details.} The base paper does not
   publish its splits, its motion-model settings or its code. Every unstated
-  detail had to be decided, written down and measured.
-  \item \textbf{A module that would not build.} The library for the
-  Mamba-based feature predictor could not be built on our platform. We
-  documented it as a limitation; the module serves appearance matching,
+  detail has to be decided, written down and measured.
+  \item \textbf{A module that does not build.} The library for the
+  Mamba-based feature predictor cannot be built on our platform. We
+  document it as a limitation; the module serves appearance matching,
   which the final system does not use.
-  \item \textbf{Finding out that our splits were not the official ones.} Our
-  first training data contained official test sequences. Correcting this
-  meant new split files, a second data root, new scoring rules, retraining
+  \item \textbf{Finding out that our splits are not the official ones.} Our
+  first training data contains official test sequences. Correcting this
+  means new split files, a second data root, new scoring rules, retraining
   and a second round of tuning, late in the project.
   \item \textbf{Two benchmarks, two sets of rules.} UAVDT scores vehicles
-  without their class from a different annotation file than the one we had
-  used; VisDrone scores each class on its own and pools the counts. Both had
+  without their class from a different annotation file than the one first
+  used; VisDrone scores each class on its own and pools the counts. Both have
   to be implemented from the toolkits' source and checked.
   \item \textbf{Timing on a shared machine.} In the deployment simulation the
   UAV process and the ground process share one laptop and one power budget,
-  which distorted timing until the ground was modelled from recorded
-  detection times. Real-time results had to be measured on an idle machine.
-  \item \textbf{Asynchronous detection that first made things worse.} The
-  first version scored below the design it was meant to replace. The cause,
-  the tracker's timing rules assuming a fixed detection interval, took a
+  which distorts timing unless the ground is modelled from recorded
+  detection times. Real-time results have to be measured on an idle machine.
+  \item \textbf{Asynchronous detection that first makes things worse.} The
+  first version scores below the design it is meant to replace. The cause,
+  the tracker's timing rules being tied to a fixed detection interval, takes a
   careful analysis to find.
   \item \textbf{One outlier in a small validation set.} A single 4K video
-  holds a quarter of the VisDrone validation vehicles and pulled every score
-  down; it had to be found before settings could be chosen sensibly.
+  holds a quarter of the VisDrone validation vehicles and pulls every score
+  down; it has to be found before settings can be chosen sensibly.
 \end{itemize}
 
 \section{Relevant Subjects}
 
 Table~\ref{tab:subjects} lists the subjects of our programme that the project
-drew on.
+draws on.
 
 \begin{table}[htbp]
 \caption{Subjects used in the project}
@@ -53,7 +53,7 @@ drew on.
 \centering\tabfont
 \begin{tabular}{|L{1.8in}|L{3.4in}|}
 \hline
-\textbf{Subject} & \textbf{Where it was used}\\ \hline
+\textbf{Subject} & \textbf{Where it is used}\\ \hline
 Machine Learning and Deep Learning & Training and evaluating the detector and FELNet; overfitting, augmentation, validation and test discipline.\\ \hline
 Computer Vision and Image Processing & Object detection, bounding boxes and IoU, image alignment for camera-motion compensation.\\ \hline
 Probability and Statistics & The Kalman filter, noise models, the packet-loss survival model, the Gilbert--Elliott burst model.\\ \hline
@@ -68,23 +68,23 @@ Discrete Mathematics & Finite-field arithmetic for the Reed--Solomon code.\\ \hl
 
 \section{Interdisciplinary Knowledge Sharing}
 
-The project sits where four fields meet, and each had to be learned by the
+The project sits where four fields meet, and each has to be learned by the
 whole team and connected to the others.
 
-\emph{Computer vision and machine learning} provided the detector and the
-crop network. \emph{Estimation and control theory} provided the Kalman
+\emph{Computer vision and machine learning} provide the detector and the
+crop network. \emph{Estimation and control theory} provides the Kalman
 filter, a subject normally taught to electronics and aerospace students; the
 base paper itself is from an aerospace journal. \emph{Communication
-engineering} provided the channel models and the erasure code.
-\emph{Systems and software engineering} provided the process model of the
+engineering} provides the channel models and the erasure code.
+\emph{Systems and software engineering} provide the process model of the
 simulation, the testing discipline and the tooling.
 
-Knowledge was shared through a written study guide in eight parts (the
+Knowledge is shared through a written study guide in eight parts (the
 project story, detection and FELNet, tracking, metrics and experiments, the
 deployment simulation, a tour of the code, likely viva questions and
-references), with worked examples that each member could redo by hand, and
-through sessions in which one member explained a part to the others. Each
-member took one area to know most deeply, while everyone was expected to be
+references), with worked examples that each member can redo by hand, and
+through sessions in which one member explains a part to the others. Each
+member takes one area to know most deeply, while everyone is expected to be
 able to explain the whole system.
 
 \section{Peer Assessment Matrix}
@@ -114,7 +114,7 @@ S1: \NameA; S2: \NameB; S3: \NameC; S4: \NameD; S5: \NameE.
 \section{Role Playing and Work Schedule}
 
 Table~\ref{tab:roles} gives the area each member is responsible for, and
-Table~\ref{tab:schedule} the schedule the project followed from March to
+Table~\ref{tab:schedule} the schedule the project follows from March to
 December 2026.
 
 \begin{table}[htbp]
@@ -165,33 +165,33 @@ project achieved.
 \hline
 \textbf{SO} & \textbf{SO Description} & \textbf{Outcome}\\ \hline
 \endhead
-1.1 & Ability to identify and formulate problems related to computational domain & Identified the problem of tracking many small vehicles in UAV video with a detector that runs on only a third of the frames, and formulated it as a tracking problem with stated inputs, outputs and constraints.\\ \hline
-1.2 & Apply engineering, science, and mathematics body of knowledge to obtain analytical, numerical, and statistical solutions to solve engineering problems. & Used the Kalman filter, the Hungarian assignment, image alignment, a packet-loss survival model and Reed--Solomon coding over a finite field, and interpreted results with them.\\ \hline
-2.1 & Design computing system(s) to address needs in different problem domains and build prototypes, simulations, proof of concepts, wherever necessary, that meet design and implementation specifications. & Designed and built a working tracker and a four-process simulation of its deployment between a UAV and a ground station.\\ \hline
-2.2 & Ability to analyze the economic trade-offs in computing systems. & Measured accuracy against the detection interval, the input size and the placement of the detector, that is, against the computing power the UAV must carry.\\ \hline
-3.1 & Prepare and present variety of documents such as project or laboratory reports according to computing standards and protocols. & Prepared this report, an architecture document, a results summary, a team study guide, a presentation and a poster.\\ \hline
-3.3 & Able to communicate effectively with peers in well organized and logical manner using adequate technical knowledge to solve computational domain problems and issues. & Shared the system among the team through a study guide and explanation sessions; kept a dated project log of every decision and result.\\ \hline
-4.1 & Aware of ethical and professional responsibilities while designing and implementing computing solutions and innovations. & Cited every source and method taken from others; kept test data out of tuning; reported limitations and negative results; used only public research data.\\ \hline
-4.3 & Evaluate computational engineering solutions considering environmental, societal, and economic contexts. & Assessed the system's benefits for traffic monitoring and road safety, its cost and its limits (Section~6.2).\\ \hline
-5.1 & Participate in the development and selection of ideas to meet established objective and goals. & Chose among candidate changes by measurement on validation data, and recorded the reasons for each choice.\\ \hline
-5.2 & Able to plan, share and execute task responsibilities to function effectively by creating collaborative and inclusive environment in a team. & Divided the system into areas of responsibility and followed a staged plan with gates.\\ \hline
-6.1 & Ability to perform experimentations and further analyze the obtained results. & Ran controlled experiments, one change at a time, with ablations of every component on two datasets and under two protocols.\\ \hline
-6.2 & Ability to analyze and interpret data, make necessary judgement(s) and draw conclusion(s). & Traced identity switches to their cause, separated class mistakes from missed detections, found an outlier video, and drew the inferences of Section~5.6.\\ \hline
-7.1 & Able to explore and utilize resources to enhance self-learning. & Learned object tracking, state estimation, erasure coding and network emulation from papers, toolkit source code and documentation.\\ \hline
+1.1 & Ability to identify and formulate problems related to computational domain & Identifies the problem of tracking many small vehicles in UAV video with a detector that runs on only a third of the frames, and formulates it as a tracking problem with stated inputs, outputs and constraints.\\ \hline
+1.2 & Apply engineering, science, and mathematics body of knowledge to obtain analytical, numerical, and statistical solutions to solve engineering problems. & Uses the Kalman filter, the Hungarian assignment, image alignment, a packet-loss survival model and Reed--Solomon coding over a finite field, and interprets results with them.\\ \hline
+2.1 & Design computing system(s) to address needs in different problem domains and build prototypes, simulations, proof of concepts, wherever necessary, that meet design and implementation specifications. & Designs and builds a working tracker and a four-process simulation of its deployment between a UAV and a ground station.\\ \hline
+2.2 & Ability to analyze the economic trade-offs in computing systems. & Measures accuracy against the detection interval, the input size and the placement of the detector, that is, against the computing power the UAV must carry.\\ \hline
+3.1 & Prepare and present variety of documents such as project or laboratory reports according to computing standards and protocols. & Prepares this report, an architecture document, a results summary, a team study guide, a presentation and a poster.\\ \hline
+3.3 & Able to communicate effectively with peers in well organized and logical manner using adequate technical knowledge to solve computational domain problems and issues. & Shares the system among the team through a study guide and explanation sessions; keeps a dated project log of every decision and result.\\ \hline
+4.1 & Aware of ethical and professional responsibilities while designing and implementing computing solutions and innovations. & Cites every source and method taken from others; keeps test data out of tuning; reports limitations and negative results; uses only public research data.\\ \hline
+4.3 & Evaluate computational engineering solutions considering environmental, societal, and economic contexts. & Assesses the system's benefits for traffic monitoring and road safety, its cost and its limits (Section~\ref{sec:benefits}).\\ \hline
+5.1 & Participate in the development and selection of ideas to meet established objective and goals. & Chooses among candidate changes by measurement on validation data, and records the reasons for each choice.\\ \hline
+5.2 & Able to plan, share and execute task responsibilities to function effectively by creating collaborative and inclusive environment in a team. & Divides the system into areas of responsibility and follows a staged plan with gates.\\ \hline
+6.1 & Ability to perform experimentations and further analyze the obtained results. & Runs controlled experiments, one change at a time, with ablations of every component on two datasets and under two protocols.\\ \hline
+6.2 & Ability to analyze and interpret data, make necessary judgement(s) and draw conclusion(s). & Traces identity switches to their cause, separates class mistakes from missed detections, finds an outlier video, and draws the inferences of Section~\ref{sec:inferences}.\\ \hline
+7.1 & Able to explore and utilize resources to enhance self-learning. & Learns object tracking, state estimation, erasure coding and network emulation from papers, toolkit source code and documentation.\\ \hline
 \end{longtable}
 }
 
 \section{Brief Analytical Assessment}
 
-\textbf{Q1. What sources of information did your team explore to arrive at
+\textbf{Q1. What sources of information does your team explore to arrive at
 the list of possible project problems?}
 
 Research papers on multi-object tracking and on UAV video, the two public
 benchmarks and their toolkits, and discussions with our mentor. The base
-paper~\cite{she2026jmdst} suggested the direction; the literature survey of
-Chapter~\ref{ch:req} showed where the open questions were.
+paper~\cite{she2026jmdst} suggests the direction; the literature survey of
+Chapter~\ref{ch:req} shows where the open questions are.
 
-\textbf{Q2. What analytical, computational and/or experimental methods did
+\textbf{Q2. What analytical, computational and/or experimental methods does
 your project team use to obtain solutions to the problems in the project?}
 
 Experimental: controlled comparisons on validation data, one change at a
@@ -201,7 +201,7 @@ Computational: training of two neural networks, a real-time simulation with
 four processes, and a set of evaluation tools.
 
 \textbf{Q3. Did the project demand demonstration of knowledge of
-fundamentals, scientific and/or engineering principles? If yes, how did you
+fundamentals, scientific and/or engineering principles? If yes, how do you
 apply them?}
 
 Yes. Probability and linear algebra in the motion model and the erasure code,
@@ -209,26 +209,26 @@ algorithm design in matching and evaluation, networking and operating-system
 principles in the simulation, and software-engineering practice in testing
 and documentation (Table~\ref{tab:subjects}).
 
-\textbf{Q4. How did your team share responsibility and communicate the
+\textbf{Q4. How does your team share responsibility and communicate the
 information of schedule with others in the team to coordinate design and
 manufacturing dependencies?}
 
-Each member took one area of the system (Table~\ref{tab:roles}). A dated
-project log recorded every decision and result, a plan with stages and gates
-set the schedule, and all code and documents were kept in one Git repository.
+Each member takes one area of the system (Table~\ref{tab:roles}). A dated
+project log records every decision and result, a plan with stages and gates
+sets the schedule, and all code and documents are kept in one Git repository.
 
-\textbf{Q5. What resources did you use to learn new materials not taught in
+\textbf{Q5. What resources do you use to learn new materials not taught in
 class for the course of the project?}
 
 Research papers, the source code of the benchmark toolkits and of TrackEval,
-library documentation, and a study guide that we wrote for ourselves.
+library documentation, and a study guide that we write for ourselves.
 
 \textbf{Q6. Does the project make you appreciate the need to solve problems
 in real life using engineering, and could the project development make you
 proficient with software development tools and environments?}
 
-Yes. The project showed how far a published method can be from a system that
+Yes. The project shows how far a published method can be from a system that
 runs under real conditions, with a camera that does not wait and a network
-that loses packets, and how much of engineering is measurement. It gave us
+that loses packets, and how much of engineering is measurement. It gives us
 working practice with Python, PyTorch, OpenCV, Git, automated testing and
 \LaTeX.
