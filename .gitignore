@@ -38,6 +38,8 @@ mlruns/
 *.onnx
 *.engine
 *.weights
+# The two trained models of the final system are shared with the code.
+!/models/*.pt
 
 # Outputs
 outputs/
@@ -54,18 +56,10 @@ outputs/
 .DS_Store
 Thumbs.db
 
-# Demo package: the README and launcher are code, the media is regenerable.
-# Clips come from scripts/export_demo_clip.py, pre-rendered ones from
-# scripts/demo.py --output. Checkpoints are copied in per demo_package/README.md.
+# Demo package: the three input clips are shared so the demo runs from a fresh
+# clone; the recorded backup videos (scripts/demo.py --output) are not.
 # Root-anchored, per the invariant in ARCHITECTURE.md.
-/demo_package/clips/
 /demo_package/prerendered/
-# The unanchored `checkpoints/` above matches at any depth, and git will not
-# descend into an excluded DIRECTORY -- so the directory must be un-ignored
-# before a file inside it can be. Same root-anchoring trap as invariant 11.
-!/demo_package/checkpoints/
-/demo_package/checkpoints/*
-!/demo_package/checkpoints/.gitkeep
 
 # Handover snapshots: regenerable evidence artifacts, HANDOVER.md is the doc.
 /handover/snapshots/

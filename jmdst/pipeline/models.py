@@ -155,15 +155,22 @@ def build_jmdst(
     conf: float = 0.55,
     iou: float = 0.2,
     imgsz: int = 640,
+    with_class: bool = False,
     **tracker_kwargs,
 ):
-    """Assemble a JMDSTTracker backed by trained YOLO and FELNet models."""
+    """Assemble a JMDSTTracker backed by trained YOLO and FELNet models.
+
+    ``with_class`` makes the detector report each box's class, so every track
+    carries a voted class (``ConfirmedOutput.class_id``); boxes and identities
+    are the same either way.
+    """
 
     from ultralytics import YOLO
 
     from .jmdst import JMDSTTracker
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    detector = YoloDetector(YOLO(str(yolo_weights)), conf=conf, iou=iou, imgsz=imgsz, device=device)
+    detector = YoloDetector(YOLO(str(yolo_weights)), conf=conf, iou=iou, imgsz=imgsz, device=device,
+                            with_class=with_class)
     localizer = FELNetLocalizer(load_felnet(felnet_checkpoint, device=device), device=device)
     return JMDSTTracker(detector, localizer, tau=tau, **tracker_kwargs)

@@ -1,7 +1,9 @@
 @echo off
-REM Final-evaluation demo menu. Double-click it, or run it from cmd.exe.
-REM Every step is one key press, so nobody types a long command in front of
-REM the panel. The talking points for each step are in demo_package\DEMO_SCRIPT.md.
+REM Demonstration menu for the UAV multi-vehicle tracking system.
+REM Double-click it, or run it from cmd.exe. Every step is one key press.
+REM The talking points for each step are in demo_package\DEMO_SCRIPT.md.
+REM All steps run the final system: YOLOv11m trained on the official data at
+REM input 960, FELNet trained on the official data, and the frozen settings.
 setlocal
 cd /d "%~dp0\.."
 
@@ -16,27 +18,27 @@ set "PRE=demo_package\prerendered"
 :menu
 cls
 echo ============================================================
-echo   UAV multi-vehicle tracking - final demonstration
+echo   UAV multi-vehicle tracking - demonstration
 echo ============================================================
 echo.
-echo   Before the panel arrives
-echo     0. Preflight check (must say READY)
+echo   Setup
+echo     0. System check (must end with READY)
 echo.
-echo   The demonstration
-echo     1. Automated tests                      (about 20 s)
-echo     2. Link emulator calibration            (about 20 s)
-echo     3. Tracker view, UAVDT clip             (13 s of video)
-echo     4. Tracker view, VisDrone clip          (14 s of video)
-echo     5. Base vs ours, side by side           (13 s of video)
-echo     6. Deployment comparison, all four runs (about 80 s)
-echo     7. Deployment: packet loss pair only    (about 45 s)
-echo     8. Deployment: delay pair only          (about 45 s)
+echo   Demonstration
+echo     1. Automated tests                       (about 1 min)
+echo     2. Link emulator calibration             (about 20 s)
+echo     3. Live tracking, UAVDT clip             (13 s of video)
+echo     4. Live tracking, VisDrone clip          (14 s of video)
+echo     5. Base method and ours, side by side    (13 s of video)
+echo     6. Deployment comparison, all four runs  (about 2 min)
+echo     7. Deployment: packet loss pair only     (about 1 min)
+echo     8. Deployment: delay pair only           (about 1 min)
 echo.
-echo   If something fails live
-echo     F. Play the pre-rendered videos and show the saved table
+echo   Backup
+echo     F. Play the recorded videos and show the saved table
 echo.
 echo   Maintenance
-echo     R. Re-render the fallback videos (quiet machine, about 2 min)
+echo     R. Record the backup videos again (idle machine, about 4 min)
 echo     Q. Quit
 echo.
 echo   Keys in a video window: space pause, n next frame, s slow, q close
@@ -44,7 +46,7 @@ echo.
 choice /c 012345678FRQ /n /m "Choose: "
 set "PICK=%errorlevel%"
 echo.
-if "%PICK%"=="1"  goto preflight
+if "%PICK%"=="1"  goto check
 if "%PICK%"=="2"  goto tests
 if "%PICK%"=="3"  goto calibrate
 if "%PICK%"=="4"  goto view_u
@@ -53,12 +55,12 @@ if "%PICK%"=="6"  goto compare
 if "%PICK%"=="7"  goto deploy_all
 if "%PICK%"=="8"  goto deploy_fec
 if "%PICK%"=="9"  goto deploy_async
-if "%PICK%"=="10" goto fallback
-if "%PICK%"=="11" goto rerender
+if "%PICK%"=="10" goto backup
+if "%PICK%"=="11" goto rerecord
 if "%PICK%"=="12" goto end
 goto menu
 
-:preflight
+:check
 "%PY%" scripts\preflight.py --source "%CLIP_U%"
 goto back
 
@@ -94,15 +96,15 @@ goto back
 "%PY%" scripts\demo_deployment.py --only async
 goto back
 
-:fallback
+:backup
 if exist "%PRE%\compare_uavdt_M0101.mp4" start "" "%PRE%\compare_uavdt_M0101.mp4"
 if exist "%PRE%\uavdt_M0101_tracked.mp4" start "" "%PRE%\uavdt_M0101_tracked.mp4"
 if exist "%PRE%\deployment_comparison.txt" type "%PRE%\deployment_comparison.txt"
 goto back
 
-:rerender
-echo Close Brave, WhatsApp and other apps that use the GPU first: the speed
-echo shown in the videos is measured while rendering.
+:rerecord
+echo Close browsers, WhatsApp and other apps that use the GPU first, and plug
+echo in the charger: the speed shown in the videos is measured while recording.
 pause
 "%PY%" scripts\demo.py --source "%CLIP_U%" --output "%PRE%\uavdt_M0101_tracked.mp4"
 "%PY%" scripts\demo.py --source "%CLIP_V%" --output "%PRE%\visdrone_uav0000306_tracked.mp4"

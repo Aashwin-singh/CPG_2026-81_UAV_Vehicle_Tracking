@@ -45,14 +45,18 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 SCRIPTS = PROJECT_ROOT / "scripts"
-DEFAULT_YOLO = "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt"
-DEFAULT_FELNET = "outputs/felnet_runs/full_run/best.pt"
+# The final system, as in scripts/demo.py. The deployment tables of the report
+# were measured with the first-phase networks; this demo shows the same
+# mechanisms with the final ones.
+DEFAULT_YOLO = "models/detector_yolo11m_960.pt"
+DEFAULT_FELNET = "models/felnet.pt"
+DEFAULT_IMGSZ = 960
 DEFAULT_CLIP = "demo_package/clips/uavdt_M0101.mp4"
 
-# The final tracker configuration (docs/CONTINUATION.md section 4), in real time.
+# The final tracker configuration (docs/HANDOVER.md section 5.1), in real time.
 TRACKER_ARGS = [
     "--conf", "0.55", "--no-appearance", "--nsa", "--cmc", "--byte", "--byte-low-conf", "0.1",
-    "--tracking-update", "predict", "--realtime",
+    "--tracking-update", "predict", "--imgsz", str(DEFAULT_IMGSZ), "--realtime",
 ]
 ASYNC_ARGS = ["--async", "--tau", "1", "--replay", "coast", "--track-tau", "auto"]
 
@@ -160,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[demo] starting the ground station (loads YOLO once for all runs) ...", flush=True)
         ground = Child("ground", py + [
             str(SCRIPTS / "ground_node.py"), "--yolo", args.yolo, "--listen", ground_addr, "--print-every", "0",
+            "--warmup-imgsz", str(DEFAULT_IMGSZ),
         ], out / "logs" / "ground.log", echo=False).start("[ground] listening")
         children.append(ground)
         ground.wait_ready(180)

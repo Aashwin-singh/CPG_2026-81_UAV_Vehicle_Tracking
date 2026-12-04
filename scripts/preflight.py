@@ -25,9 +25,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-DEFAULT_YOLO = "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt"
-DEFAULT_FELNET = "outputs/felnet_runs/full_run/best.pt"
-DEFAULT_SOURCE = "data/unified/uavdt/test/M0101"
+# The final system, as in scripts/demo.py.
+DEFAULT_YOLO = "models/detector_yolo11m_960.pt"
+DEFAULT_FELNET = "models/felnet.pt"
+DEFAULT_IMGSZ = 960
+DEFAULT_SOURCE = "demo_package/clips/uavdt_M0101.mp4"
 
 OK, WARN, FAIL = "  OK  ", " WARN ", " FAIL "
 _results: list[tuple[str, str, str]] = []
@@ -165,10 +167,10 @@ def smoke_test(yolo: str, felnet: str, source: str) -> None:
         from demo import open_source, warm_up
 
         frames, _fps, _total = open_source(Path(source), 8, 30.0)
-        # The shipping configuration: the detector returns boxes down to BYTE's weak
+        # The final configuration: the detector returns boxes down to BYTE's weak
         # band (0.1) and the tracker splits them at 0.55.
         tracker = build_jmdst(
-            yolo_weights=yolo, felnet_checkpoint=felnet, tau=3, conf=0.1,
+            yolo_weights=yolo, felnet_checkpoint=felnet, tau=3, conf=0.1, imgsz=DEFAULT_IMGSZ, with_class=True,
             use_appearance=False, use_nsa=True, cmc=CameraMotionCompensator(),
             use_byte=True, byte_conf_high=0.55, tracking_update="predict",
         )
@@ -192,7 +194,7 @@ def main() -> None:
     parser.add_argument("--skip-smoke", action="store_true", help="Skip the end-to-end run.")
     args = parser.parse_args()
 
-    print("JMDST demo preflight\n" + "=" * 60)
+    print("Demonstration system check\n" + "=" * 60)
     check_python()
     check_torch_cuda()
     check_packages()

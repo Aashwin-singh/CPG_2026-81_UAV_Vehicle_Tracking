@@ -48,6 +48,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="Modelled ground: reply from this cache after each frame's recorded unloaded "
                              "compute time (scripts/build_detection_cache.py). Misses run YOLO live.")
     parser.add_argument("--cpus", default=None, help="Pin to these logical CPUs, e.g. 0-15, away from the edge's.")
+    parser.add_argument("--warmup-imgsz", type=int, default=640,
+                        help="Detector input size to warm up (the edge sends the size it wants with each request).")
     return parser
 
 
@@ -65,12 +67,13 @@ def main(argv: list[str] | None = None) -> int:
     from ultralytics import YOLO
 
     print(f"[ground] loading YOLO {args.yolo} ...", flush=True)
-    yolo = YoloDetector(YOLO(args.yolo), device=device)
+    yolo = YoloDetector(YOLO(args.yolo), device=device, imgsz=args.warmup_imgsz)
     # Warm up every network input shape we will see, or the first request of
     # each shape pays CUDA kernel selection (~150 ms measured) and misses a
     # 100 ms deadline -- a "lost" frame that is really a cold start. Letterbox
     # to imgsz 640 maps every val/test frame size to one of two shapes:
-    # 1024x540 -> 640x352 (UAVDT), 16:9 VisDrone sizes -> 640x384.
+    # 1024x540 -> 640x352 (UAVDT), 16:9 VisDrone sizes -> 640x384 (at 960 the
+    # same two frame sizes give the two shapes of that input size).
     t0 = time.perf_counter()
     for size in ((1024, 540), (1920, 1080)):
         for _ in range(2):

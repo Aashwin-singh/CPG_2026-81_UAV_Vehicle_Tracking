@@ -1,170 +1,250 @@
-# UAV Multi-Vehicle Tracking with Edge/Ground Deployment
+# Multi-Vehicle Tracking from UAV Video with Periodic Detection and Motion-Predicted Tracking Frames
 
-Our system for tracking ground vehicles in UAV video, and for running it split
-between the UAV (edge) and a ground station.
+Capstone project (CPG 2026-81), Department of Computer Science and Engineering,
+Thapar Institute of Engineering and Technology, Patiala. December 2026.
 
-It builds on the **JMDST** framework of She et al. (2026): run the heavy
-detector only on every τ-th frame and track the frames in between with a light
-single-target network (FELNet). On top of that base we added:
+| Team | Roll number |
+|---|---|
+| Aashwin Singh | 102303976 |
+| Amogh Singh | 102303929 |
+| Arpit Gupta | 102303659 |
+| Nitin Garg | 102319105 |
+| Pranshu Jain | 102303379 |
 
-- a YOLOv11m detector retrained at a low learning rate on combined UAVDT +
-  VisDrone data, with one configuration for both datasets;
-- IoU-only association (measured better than the base appearance cascade),
-  an NSA Kalman filter at detection frames, ECC camera-motion compensation,
-  and BYTE two-stage association for low-confidence detections;
-- an edge/ground deployment simulation: an emulated radio link (delay,
-  bandwidth, loss), onboard-compute limits, a real-time camera with
-  streaming evaluation, and per-frame network telemetry;
-- Reed-Solomon forward error correction on the detection link (`--fec`);
-- asynchronous detection on the UAV (`--async`): send, keep tracking, fold
-  the reply in later by rewind and replay, with tracker rules that follow the
-  measured gap (`--track-tau auto`).
+**Mentor:** Dr. Manpreet Singh, Assistant Professor
 
-Results: `RESULTS_SUMMARY.md`. Architecture: `ARCHITECTURE.md`. Plans for the
-next stages: `docs/framework_adaptive_detection.md` (content-driven detection
-scheduling) and `docs/framework_accuracy_and_datasets.md` (accuracy, official
-benchmarks, new datasets). Picking the work up: `docs/CONTINUATION.md`.
+---
 
-Base method: J. She, Y. Liu, R. Zhou, N. Qi, "Joint multi-target detection and single-target tracking framework for vehicles tracking based on UAV," *Aerospace Science and Technology* 171 (2026) 111625.
+## What this project is
 
-## Dataset Preparation
+The system finds every vehicle (car, van, truck, bus) in drone video and keeps
+the same identity number on it from frame to frame. It is our own tracking
+system, built on the **JMDST** framework of She et al. (2026): the expensive
+detector runs on only **one frame in three**, and the frames in between are
+handled by a motion model and a small crop network.
 
-The unified annotation format is stored as:
+Around the tracker the project adds:
 
-```text
-data/unified/
-  visdrone/train/<sequence>/
-    seqinfo.json
-    annotations.jsonl
-  uavdt/train/<sequence>/
-    seqinfo.json
-    annotations.jsonl
+* **Measured improvements to the base framework.** Box-overlap matching, a
+  confidence-weighted Kalman update, camera-motion compensation, a second
+  matching round for weak detections, and, the main finding, keeping the
+  Kalman prediction on the frames without a detector instead of fusing the
+  crop network's box. That one change cuts identity switches tenfold.
+* **Evaluation under the official protocols** of the two standard UAV
+  benchmarks, UAVDT and VisDrone2019-MOT, with an evaluator checked against the
+  published UAVDT results and against TrackEval.
+* **A deployment simulation**: the tracker on the UAV, the detector on a ground
+  station, joined by an emulated radio link with delay and packet loss, plus
+  Reed–Solomon error correction and asynchronous detection that keep the split
+  design working.
+
+![Base framework (left) against our system (right) on the same video and the same detections](assets/base_vs_ours.jpg)
+
+*Same video, same detections. Left: the base framework's rule (the crop
+network's box is fused into the track). Right: our system (the motion
+prediction is kept). By frame 300 the left side has handed out 37 identities,
+ours 21, for the same vehicles.*
+
+The full method, every experiment and all results are in
+[`deliverables/Capstone_Report.pdf`](deliverables/Capstone_Report.pdf).
+
+## Results on the official test sets
+
+The configuration was frozen on validation data and run once on the official
+test sets, scored under each benchmark's official rules.
+
+| Test set | MOTA | IDF1 | HOTA | ID switches | Speed |
+|---|---:|---:|---:|---:|---:|
+| UAVDT test (20 videos) | 51.4 | 72.5 | 55.3 | 169 | 52.8 FPS |
+| VisDrone2019-MOT test-dev (17 videos, four vehicle classes) | 49.0 | 65.3 | 51.2 | 258 | 36.2 FPS |
+
+Speed is for the whole system on one NVIDIA RTX 4070 Laptop GPU. On UAVDT the
+system is second among the published trackers we compare with (Table 22 of the
+report). Published VisDrone results include pedestrians, so the VisDrone
+figure is not ranked against them.
+
+## How it works
+
+```
+camera frame k ──> camera-motion compensation (ECC image alignment)
+                         │
+            detection frame? (k = 0, 3, 6, ...)
+             │ yes                                │ no
+   YOLOv11m detector                    Kalman filter predicts every track
+   match boxes to tracks by overlap     FELNet checks a 64x64 crop: still there?
+   (second round for weak boxes)        keep the predicted box
+   update tracks; start / end tracks
+             └──────────────┬─────────────────────┘
+          box, identity and class of every vehicle
 ```
 
-Each `annotations.jsonl` line contains one frame:
+In the deployment design the whole tracker runs on the UAV and only the
+detector runs on the ground station. A detection frame is compressed, sent as
+UDP datagrams protected by Reed–Solomon parity packets, and the UAV keeps
+tracking while it waits; when the boxes return, it rewinds to the frame they
+belong to, applies them and replays.
 
-```json
-{"frame_id":1,"image_path":"...","objects":[{"track_id":1,"class_id":0,"class_name":"car","bbox_xywh":[10,20,30,40]}]}
+`ARCHITECTURE.md` maps the code in detail.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `jmdst/` | The system as a Python package: data formats, detector and FELNet wrappers, Kalman filter, matching, camera-motion compensation, the tracker loop, metrics (MOTA, IDF1, HOTA, official UAVDT and VisDrone rules), the link emulator, error correction and the UAV/ground nodes |
+| `scripts/` | Command-line tools: data preparation, training, tracking, evaluation, the deployment simulation and the demonstration |
+| `tests/` | 349 automated tests |
+| `configs/` | Sequence lists of the data splits (`splits/official/` are the official ones) and sweep settings |
+| `models/` | The two trained models of the final system: `detector_yolo11m_960.pt` (YOLOv11m, 39 MB) and `felnet.pt` (17 MB) |
+| `demo_package/` | One-key demonstration menu (`final_demo.bat`), its script, and three short UAV clips |
+| `deliverables/` | Capstone report, presentation and poster |
+| `assets/` | Images for this README |
+
+The datasets are not in the repository (see below).
+
+## Quick start: run the demonstration
+
+Needs an NVIDIA GPU with CUDA. Tested on Windows 11 with an RTX 4070 Laptop
+GPU (8 GB). No dataset is needed for the demonstration.
+
+1. Install the environment (Conda):
+
+   ```
+   conda env create -f environment.yml
+   conda activate jmdst
+   ```
+
+   or with pip: `pip install -r requirements.txt` (the file pulls the CUDA
+   build of PyTorch; the default CPU build is far too slow).
+
+2. Check the machine:
+
+   ```
+   python scripts/preflight.py
+   ```
+
+   It checks Python, CUDA, both models, the demo clip and the power supply,
+   runs a few frames end to end, and ends with `READY`.
+
+3. Start the menu (Windows): double-click `demo_package\final_demo.bat`, or
+   run it from `cmd.exe`. Every step is one key:
+
+   | Key | Step |
+   |---|---|
+   | 0 | System check |
+   | 1 | Automated tests |
+   | 2 | Link emulator calibration |
+   | 3, 4 | Live tracking on a UAVDT and a VisDrone clip |
+   | 5 | Base method and ours, side by side |
+   | 6, 7, 8 | Deployment over the emulated link: packet loss and delay |
+
+   Keys in a video window: space pause, `n` next frame, `s` slow motion,
+   `q` close.
+
+   The same steps on any platform:
+
+   ```
+   python scripts/demo.py --source demo_package/clips/uavdt_M0101.mp4 --show
+   python scripts/demo_compare.py --source demo_package/clips/uavdt_M0101.mp4 --show
+   python scripts/demo_deployment.py
+   ```
+
+`demo_package/DEMO_SCRIPT.md` explains what each step shows.
+
+## Reproducing the results
+
+### 1. Get the datasets
+
+* **VisDrone2019-MOT**: <https://github.com/VisDrone/VisDrone-Dataset>,
+  "Task 4: Multi-Object Tracking": train, val and test-dev.
+* **UAVDT**: <https://sites.google.com/view/grli-uavdt>,
+  "UAVDT-Benchmark-M": the dataset and the DET/MOT toolkit (it holds the
+  tracking ground truth).
+
+Place them as:
+
+```
+Datasets/VisDrone_MOT/VisDrone2019-MOT-train/
+Datasets/VisDrone_MOT/VisDrone2019-MOT-val/
+Datasets/VisDrone_MOT/VisDrone2019-MOT-test-dev/
+Datasets/UAVDT/UAV-benchmark-M/
+Datasets/UAVDT/UAV-benchmark-MOTD_v1.0/
 ```
 
-Convert VisDrone:
+### 2. Convert to the common format, on the official splits
 
-```powershell
-python scripts/prepare_dataset.py visdrone `
-  --source-root C:\path\to\VisDrone `
-  --output-root data/unified `
-  --split train
+UAVDT (repeat with `--split train` and `--split val`, using `uavdt_train.txt`
+and `uavdt_val.txt`):
+
+```
+python scripts/prepare_dataset.py uavdt --source-root Datasets/UAVDT --output-root data/unified_official --split test --sequence-list configs/splits/official/uavdt_test.txt --gt-source mot --all-vehicle-classes
 ```
 
-Convert UAVDT:
+VisDrone (repeat for `--split train --source-split train` and
+`--split val --source-split val` with the matching lists):
 
-```powershell
-python scripts/prepare_dataset.py uavdt `
-  --source-root C:\path\to\UAVDT `
-  --output-root data/unified `
-  --split train
+```
+python scripts/prepare_dataset.py visdrone --source-root Datasets/VisDrone_MOT --output-root data/unified_official --split test --source-split test-dev --sequence-list configs/splits/official/visdrone_test.txt --keep-ignore-regions
 ```
 
-By default, UAVDT conversion follows the paper's car-only setting. Add
-`--all-vehicle-classes` to keep truck and bus labels when present.
+UAVDT has no official validation set; five training videos are held out for
+validation (`configs/splits/official/uavdt_val.txt`).
 
-Render annotation and SSI crop checks:
+### 3. Train the detector and FELNet (optional: the trained models are in `models/`)
 
-```powershell
-python scripts/visualize_dataset_samples.py `
-  --unified-root data/unified `
-  --output-dir outputs/verification_samples `
-  --dataset visdrone `
-  --split train `
-  --num-samples 12
+```
+python scripts/export_yolo_dataset.py --unified-root data/unified_official --output-root data/yolo_official --splits train val
+python scripts/train_yolo.py --data data/yolo_official/dataset.yaml --model yolo11m.pt --epochs 150 --patience 5 --imgsz 960 --batch 4 --optimizer MuSGD --lr0 0.0025 --momentum 0.9 --warmup-bias-lr 0.0 --strong-aug --name official_m_lowlr_960
+python scripts/train_felnet.py --unified-root data/unified_official --epochs 50 --steps-per-epoch 500 --name official_full_run
 ```
 
-Run the full converted-dataset verifier:
+The detector takes several hours on an 8 GB GPU (batch 4 at input 960);
+FELNet about an hour.
 
-```powershell
-python scripts/verify_converted_dataset.py `
-  --unified-root data/unified `
-  --report-path outputs/dataset_verification_report.md `
-  --json-path outputs/dataset_verification_report.json
+### 4. Track the test sets with the final configuration
+
+```
+python scripts/run_jmdst.py --yolo models/detector_yolo11m_960.pt --felnet models/felnet.pt --unified-root data/unified_official --datasets uavdt visdrone --split test --conf 0.55 --imgsz 960 --no-appearance --nsa --cmc --byte --byte-low-conf 0.1 --tracking-update predict --write-class --output-root outputs/official/test_final
 ```
 
-## Live demo
+### 5. Score them under the official rules
 
-`scripts/demo.py` runs the tracker on ordinary video and renders the result —
-coloured boxes with persistent track IDs, plus an overlay showing which branch
-is active on each frame (the paper's core idea made visible: full detection
-only every τ-th frame).
-
-Write an annotated video:
-
-```powershell
-python scripts/demo.py --source clip.mp4 --output outputs/demo/clip_tracked.mp4
+```
+python scripts/evaluate.py --results outputs/official/test_final/uavdt/test --unified-root data/unified_official --dataset uavdt --split test --protocol uavdt-official --hota-matching trackeval
+python scripts/evaluate.py --results outputs/official/test_final/visdrone/test --unified-root data/unified_official --dataset visdrone --split test --protocol visdrone-official --hota-matching trackeval
 ```
 
-Live window (press `q` to quit):
+### 6. Ablations and the deployment simulation
 
-```powershell
-python scripts/demo.py --source data/unified/uavdt/test/M0101 --show
+* `scripts/sweep_official_val.py` runs the ablations on the official
+  validation data (for example `--tracking-update felnet predict`, or
+  `--drop nsa cmc byte`).
+* `scripts/calibrate_link.py` checks the link emulator against its settings.
+* `scripts/run_sim.py` runs the UAV, link and ground processes for one link
+  condition; `scripts/run_sweep.py` with a file from `configs/sweeps/` runs a
+  series of them.
+
+## Tests
+
+```
+python -m unittest discover -s tests
 ```
 
-`--source` accepts a video file, a directory of frames, or a unified sequence
-directory. Defaults are the project's final configuration (see
-`RESULTS_SUMMARY.md`); `--appearance`, `--no-nsa`, `--no-cmc` switch the
-ablations back on/off.
+349 tests: the tracker, the Kalman filter, the metrics and the official
+scoring rules, the link emulator and error correction, the deployment nodes,
+the data pipeline and the demonstration tools. They need no GPU and no dataset.
 
-Requires the trained checkpoints, which are gitignored:
-`outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt` (~40 MB) and
-`outputs/felnet_runs/full_run/best.pt` (~17 MB). The script fails with a clear
-message if they are missing. **Datasets are not needed** — only the two
-checkpoints and some footage.
+## Acknowledgements and sources
 
-Expect no boxes for the first few frames of any clip: a tracklet is only
-emitted once confirmed, which needs N = τ+1 = 4 consecutive present frames.
-That is the paper's rule (A.6), not a defect.
+The tracker builds on the JMDST framework:
 
-### Presenting it
+> J. She, Y. Liu, R. Zhou, N. Qi, "Joint multi-target detection and
+> single-target tracking framework for vehicles tracking based on UAV,"
+> *Aerospace Science and Technology*, vol. 171, 111625, 2026.
 
-`demo_package/` is the portable bundle — see `demo_package/README.md`. Check
-readiness first:
+The datasets are UAVDT (D. Du et al., ECCV 2018) and VisDrone (P. Zhu et al.,
+IEEE TPAMI 2022), used for research only under their own terms. The detector
+is trained with Ultralytics YOLO11. All other sources are listed in the
+report's references.
 
-```powershell
-python scripts/preflight.py --source demo_package/clips/uavdt_M0101.mp4
-```
-
-**Do not demo from `data/unified/...`.** Those directories hold annotations
-only, and the image paths inside them are *absolute*, so they resolve on the
-machine that built the dataset and nowhere else. Export a self-contained clip
-instead:
-
-```powershell
-python scripts/export_demo_clip.py --source data/unified/uavdt/test/M0101 --output demo_package/clips/uavdt_M0101.mp4 --max-frames 400
-```
-
-Clips also run faster than the unified directories (mp4 decode beats per-frame
-JPEG): 31–54 FPS end-to-end versus ~19.
-
-## What is in it
-
-- Dataset pipeline: VisDrone2019-MOT and UAVDT converters, a unified
-  annotation format, seeded train/val/test splits, a dataset verifier.
-- Detector: YOLOv11m training and inference (`scripts/train_yolo.py`).
-- FELNet: model, episode sampler, losses, training (`scripts/train_felnet.py`).
-- Tracker: Kalman filter, association (IoU / appearance / BYTE), NSA, CMC,
-  and the dual-branch detect/track loop (`scripts/run_jmdst.py`).
-- Evaluation: MOTA / IDF1 / HOTA (`scripts/evaluate.py`), ablations.
-- Edge/ground simulation: `scripts/ground_node.py`, `link_relay.py`,
-  `edge_node.py`, `run_sim.py`, `run_sweep.py`, `sim_telemetry.py`,
-  `fec_analysis.py`.
-- Live demo: `scripts/demo.py`, `demo_package/`.
-
-## Verification
-
-Run the local tests:
-
-```powershell
-python -m unittest discover -s tests -v
-```
-
-If PyTorch is installed, `jmdst.data.datasets.build_dataloader` creates real
-`torch.utils.data.DataLoader` instances. Without PyTorch, dataset indexing still
-works for converter/crop verification and returns NumPy arrays.
+We thank our mentor, Dr. Manpreet Singh, and the Department of Computer
+Science and Engineering, Thapar Institute of Engineering and Technology.

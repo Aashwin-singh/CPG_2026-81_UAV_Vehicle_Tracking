@@ -1,16 +1,14 @@
-# Architecture & handoff guide
+# Architecture guide
 
 Code map and hard-won invariants for making **architecture-level changes** to
-this project. Read alongside:
+this project: where the code lives, how it fits together, and what will bite
+you. The method, the experiments and all results are in the capstone report
+(`deliverables/Capstone_Report.pdf`); start with `README.md`.
 
-- `PROJECT_CONTEXT.md` — **Section A is the paper spec and is ground truth.**
-  Implement against it rather than re-deriving from the PDF.
-- `project_log.md` — chronological results, every measurement, all deviations.
-- This file — where the code lives, how it fits together, and what will bite you.
-
-**Status**: 10 of 11 phases implemented. Only Phase 6 (MSFP) is missing —
-blocked because the PyPI `mamba-ssm` sdist ships without its CUDA sources.
-349 tests pass. Final held-out test results are in `project_log.md`.
+**Status**: every part of the base framework is implemented except its
+Mamba-based feature predictor (MSFP), which cannot be built here because the
+PyPI `mamba-ssm` sdist ships without its CUDA sources; the final system does
+not use appearance matching, which is what that module serves. 349 tests pass.
 
 ---
 
@@ -33,7 +31,7 @@ detector run larger than yolo11n.
 CUDA Toolkit 12.8 and VS Build Tools are installed. Building any CUDA
 extension additionally needs `vcvarsall.bat x64` run **in the same process**
 as pip, plus `DISTUTILS_USE_SDK=1` (see the mamba-ssm writeup in
-`project_log.md` before attempting that again).
+the capstone report before attempting that again).
 
 ---
 
@@ -41,7 +39,7 @@ as pip, plus `DISTUTILS_USE_SDK=1` (see the mamba-ssm writeup in
 
 ```
 Datasets/{VisDrone_MOT,UAVDT}/          raw, gitignored
-        │  scripts/prepare_dataset.py  (+ make_splits.py / make_visdrone_split.py)
+        │  scripts/prepare_dataset.py  (+ make_splits.py / make_official_splits.py)
         ▼
 data/unified/<dataset>/<split>/<seq>/   seqinfo.json, annotations.jsonl,
         │                               ignore_regions.jsonl (UAVDT only)
@@ -122,13 +120,13 @@ replaying the journal (`replay="full"`: exact; `"coast"`: Kalman only).
 `--track-tau` sets the gap the tracker's rules assume (confirmation, IoU
 gating, expansion set) separately from the request schedule; `auto` measures
 the gap between applied detections. Best measured deployment setting:
-`--async --tau 1 --replay coast --track-tau auto` (RESULTS_SUMMARY §6d).
+`--async --tau 1 --replay coast --track-tau auto` (capstone report, deployment results).
 
 **Tracking-frame geometry** (`--tracking-update`, 2026-11-08): FELNet always
 decides track bookkeeping on a tracking frame; `felnet` (default) also fuses
 its box into the Kalman state, `display` only shows it, `predict` shows and
 keeps the Kalman prediction. `predict` measured +3.0 / +8.1 HOTA on val
-(project_log.md 2026-11-08).
+(first-phase validation split).
 
 `jmdst/pipeline/jmdst.py` takes `detector` and `localizer` as **injected
 callables**, so the branch logic is unit-testable with mocks and models are
@@ -245,7 +243,6 @@ python -m unittest discover -s tests          # 349 tests; use discover, not -m 
 python scripts/run_jmdst.py --yolo <w> --felnet <c> --datasets uavdt --split val --tau 3
 python scripts/evaluate.py --results outputs/jmdst_results/uavdt/val --dataset uavdt --split val
 python scripts/run_ablations.py --datasets uavdt --split val
-python scripts/make_presentation_figures.py && python scripts/build_report.py
 python scripts/demo.py --source <video|frames|seq-dir> --output out.mp4   # live demo
 python scripts/calibrate_link.py                # link emulator: configured vs measured, exits 1 on failure
 python scripts/run_sim.py --yolo <w> --felnet <c> --e2g "<netem>" --g2e "<netem>" --output-root <dir> <edge args>   # ground + link + edge
@@ -275,7 +272,7 @@ run by the user, not launched in the background.
 
 ## Current best configurations
 
-Selected on validation; see `project_log.md` for the full tables and the
+Selected on validation; see the capstone report for the full tables and the
 held-out test numbers.
 
 ### The general configuration (use this)
@@ -301,7 +298,7 @@ above.
 **`--nsa` must stay detection-frames-only.** `--nsa-tracking` also applies it
 to tracking-branch updates and costs 1.6 HOTA: FELNet's anchor confidence
 reports anchor *coverage*, not localisation accuracy, so it is the wrong
-signal to scale measurement noise by. See `project_log.md`.
+signal to scale measurement noise by. See the capstone report.
 
 Val and held-out test, **the shipping configuration** (all flags above;
 test run once, 2026-11-09, after freezing on val):
@@ -327,7 +324,7 @@ on MOTA (66.8 vs 67.3), DetA and MOTP; QDTrack still leads UAVDT on HOTA
 (62.9) and MOTA.
 
 conf 0.55 is, after BYTE, the HOTA maximum of **each** dataset independently
-(re-swept 0.45-0.65, `RESULTS_SUMMARY.md` §3.5) — not a compromise between
+(re-swept 0.45-0.65, the capstone report) — not a compromise between
 them. **It is also the paper's unmodified value**, so this configuration
 carries no threshold deviation — unlike every per-dataset config that
 preceded it.
@@ -380,7 +377,7 @@ detector improves.
   per-sequence spread (MOTA 80.4 down to negative on the same split) is the
   evidence — and acting on it delivered the project's largest single gain:
   yolo11n -> yolo11m at a corrected LR took UAVDT val MOTA 25.3 -> 36.4
-  (HOTA 38.7 -> 44.6). See `project_log.md`.
+  (HOTA 38.7 -> 44.6). See the capstone report.
 - **ultralytics' `optimizer='auto'` discards `lr0`** and picks the optimizer by
   iteration count, so `--epochs` alone can switch MuSGD <-> AdamW. Pinning the
   optimizer in turn changes `momentum` and `warmup_bias_lr` away from what

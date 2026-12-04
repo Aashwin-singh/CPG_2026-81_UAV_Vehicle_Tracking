@@ -44,7 +44,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.demo import (
-    DEFAULT_FELNET, DEFAULT_YOLO, HUD_AMBER, HUD_GREY, HUD_WHITE, KEY_HELP,
+    DEFAULT_FELNET, DEFAULT_IMGSZ, DEFAULT_YOLO, HUD_AMBER, HUD_GREY, HUD_WHITE, KEY_HELP,
     IdentityCounter, Playback, TrailBook, branch_text, draw_outputs, open_source,
 )
 
@@ -152,7 +152,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--conf", type=float, default=0.55)
     parser.add_argument("--byte-low-conf", type=float, default=0.1)
     parser.add_argument("--iou", type=float, default=0.2)
-    parser.add_argument("--imgsz", type=int, default=640)
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMGSZ)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--fps", type=float, default=30.0, help="Frame rate for image-sequence sources.")

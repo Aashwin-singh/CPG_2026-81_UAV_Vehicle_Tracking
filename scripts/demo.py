@@ -26,11 +26,13 @@ and the panel reports that speed. A short line behind each vehicle
 (--trail) shows that its identity is kept. For the two-panel comparison of
 the base tracking-frame mode against ours, see scripts/demo_compare.py.
 
-Defaults match the project's shipping configuration (see RESULTS_SUMMARY.md):
-yolo11m low-LR detector, FELNet full_run, IoU-only association, NSA at
-detection frames, ECC camera-motion compensation, BYTE two-stage matching
-(weak band 0.1), Kalman prediction on tracking frames
-(--tracking-update predict), conf 0.55, tau 3.
+Defaults match the final, frozen system (capstone report, Table of settings;
+docs/HANDOVER.md section 5.1): YOLOv11m trained on the official training data
+at input 960 (official_m_lowlr_960), FELNet official_full_run, IoU-only
+association, NSA at detection frames, ECC camera-motion compensation, BYTE
+two-stage matching (weak band 0.1), Kalman prediction on tracking frames
+(--tracking-update predict), conf 0.55, tau 3. Each box is labelled with its
+identity and its class (car, van, truck, bus); --no-class hides the class.
 
 Note on the first frames: a tracklet is only output once confirmed, which
 needs N = tau + 1 = 4 consecutive present frames. Expect no boxes for the
@@ -58,8 +60,13 @@ from jmdst.tracking import CameraMotionCompensator
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mov", ".mkv", ".m4v", ".webm"}
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp"}
 
-DEFAULT_YOLO = "outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt"
-DEFAULT_FELNET = "outputs/felnet_runs/full_run/best.pt"
+# The final system (official splits), shipped in models/: the detector is
+# outputs/yolo_runs/official_m_lowlr_960/weights/best.pt and FELNet is
+# outputs/felnet_runs/official_full_run/best.pt of the training runs.
+DEFAULT_YOLO = "models/detector_yolo11m_960.pt"
+DEFAULT_FELNET = "models/felnet.pt"
+DEFAULT_IMGSZ = 960
+CLASS_NAMES = ("car", "van", "truck", "bus")
 
 
 # ---------------------------------------------------------------- frame sources
@@ -136,14 +143,23 @@ def track_color(track_id: int) -> tuple[int, int, int]:
     return int(b), int(g), int(r)
 
 
-def draw_outputs(frame_bgr: np.ndarray, outputs, thickness: int = 2) -> None:
+def box_label(out, show_class: bool = True) -> str:
+    """Text above a box: the identity, and the class when the track has one."""
+
+    class_id = getattr(out, "class_id", None)
+    if show_class and class_id is not None and 0 <= int(class_id) < len(CLASS_NAMES):
+        return f"{out.track_id} {CLASS_NAMES[int(class_id)]}"
+    return f"{out.track_id}"
+
+
+def draw_outputs(frame_bgr: np.ndarray, outputs, thickness: int = 2, show_class: bool = True) -> None:
     for out in outputs:
         x, y, w, h = (float(v) for v in out.bbox_xywh)
         x1, y1, x2, y2 = int(round(x)), int(round(y)), int(round(x + w)), int(round(y + h))
         colour = track_color(out.track_id)
         cv2.rectangle(frame_bgr, (x1, y1), (x2, y2), colour, thickness)
 
-        label = f"{out.track_id}"
+        label = box_label(out, show_class)
         (tw, th), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
         # Keep the label inside the frame when the box touches the top edge.
         top = max(y1, th + 4)
@@ -353,7 +369,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--tau", type=int, default=3)
     parser.add_argument("--conf", type=float, default=0.55)
     parser.add_argument("--iou", type=float, default=0.2)
-    parser.add_argument("--imgsz", type=int, default=640)
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMGSZ)
     parser.add_argument("--device", default=None)
     parser.add_argument("--max-frames", type=int, default=None)
     parser.add_argument("--fps", type=float, default=30.0, help="Output frame rate for image-sequence sources.")
@@ -364,7 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--byte-low-conf", type=float, default=0.1, help="Lower bound of BYTE's weak detection band.")
     parser.add_argument("--tracking-update", default="predict", choices=["felnet", "display", "predict"],
                         help="Tracking frames: predict (default) shows the Kalman prediction; felnet fuses FELNet's box.")
-    parser.add_argument("--no-hud", action="store_true", help="Hide the overlay panel.")
+    parser.add_argument("--no-hud", action="store_true", help="Hide the status box in the top-left corner.")
+    parser.add_argument("--no-class", action="store_true", help="Label boxes with the identity only, not the class.")
     parser.add_argument("--speed", type=float, default=1.0,
                         help="Playback speed of the --show window: 1 = the video's own frame rate (default), "
                              "0 = as fast as the machine allows. Does not affect --output or the FPS report.")
@@ -406,6 +423,7 @@ def main() -> None:
         conf=args.conf if args.no_byte else min(args.byte_low_conf, args.conf),
         iou=args.iou,
         imgsz=args.imgsz,
+        with_class=not args.no_class,
         use_appearance=args.appearance,
         use_nsa=not args.no_nsa,
         cmc=None if args.no_cmc else CameraMotionCompensator(),
@@ -440,7 +458,7 @@ def main() -> None:
 
             trails.update(outputs)
             trails.draw(frame_bgr, outputs)
-            draw_outputs(frame_bgr, outputs)
+            draw_outputs(frame_bgr, outputs, show_class=not args.no_class)
             identities.update(outputs)
             if not args.no_hud:
                 inference_fps = (index + 1) / inference_seconds if inference_seconds else 0.0

@@ -1,4 +1,4 @@
-# UAV vehicle tracking — live demo package
+# UAV vehicle tracking — demonstration package
 
 Self-contained. Needs no datasets, no training, no network.
 
@@ -7,8 +7,8 @@ Self-contained. Needs no datasets, no training, no network.
 | Path | What |
 |---|---|
 | `clips/*.mp4` | Raw UAV footage to run inference on live |
-| `prerendered/*_tracked.mp4` | Same clips already tracked — the no-risk fallback |
-| `checkpoints/` | The two model files (copy them in — see below) |
+| `prerendered/*_tracked.mp4` | Same clips already tracked — the backup (not in the repository; menu option **R** records them) |
+| `../models/` | The two trained models the demo loads: `detector_yolo11m_960.pt` (39 MB) and `felnet.pt` (17 MB) |
 
 ## One-time setup on the presentation machine
 
@@ -16,14 +16,6 @@ Self-contained. Needs no datasets, no training, no network.
 conda env create -f environment.yml
 conda activate jmdst
 ```
-
-Then copy the two checkpoints in — they are gitignored and cannot be
-regenerated without hours of GPU training:
-
-| From | To |
-|---|---|
-| `outputs/yolo_runs/retrain_aug_m_lowlr/weights/best.pt` (39 MB) | `demo_package/checkpoints/yolo.pt` |
-| `outputs/felnet_runs/full_run/best.pt` (17 MB) | `demo_package/checkpoints/felnet.pt` |
 
 **CUDA matters.** PyPI's default `torch` is a CPU build and the demo is
 unusable on it. `environment.yml` and `requirements.txt` both carry the
@@ -42,8 +34,7 @@ end-to-end.
 
 ## Running it
 
-For the final evaluation, start everything from the menu and follow the
-timed script:
+Start everything from the menu and follow the timed script:
 
 ```
 demo_packageinal_demo.bat
@@ -51,7 +42,7 @@ demo_packageinal_demo.bat
 
 | File | What it is |
 |---|---|
-| `final_demo.bat` | Numbered menu: preflight, tests, link calibration, the three demos, fallback |
+| `final_demo.bat` | Numbered menu: system check, tests, link calibration, the three demos, backup |
 | `DEMO_SCRIPT.md` | Who shows what, what to say, 10-minute and 5-minute versions, what to do if something fails |
 
 The three demos behind the menu:
@@ -64,8 +55,8 @@ python scripts/demo_deployment.py                                               
 
 Keys in a video window: space = pause, `n` = next frame, `s` = slow motion,
 `q` = close. The window plays at the video's own 30 frames per second
-(`--speed 1`); the panel shows the real processing speed, which is about
-twice that on a quiet machine.
+(`--speed 1`); the status box shows the real processing speed, about 53
+frames per second on UAVDT on an idle machine.
 
 | Clip | Resolution | Frames | Length |
 |---|---|---:|---:|
@@ -74,9 +65,9 @@ twice that on a quiet machine.
 | `visdrone_uav0000308.mp4` | 1280x720 | 230 | 8 s |
 
 Open with **uavdt_M0101**: cleanest tracking, and the clearest side-by-side
-(53 identities shown by the base mode against 31 by ours).
+(41 identities shown by the base mode against 22 by ours).
 
-## What the panel in the window says
+## What the status box in the window says
 
 * Line 2 alternates `DETECT: YOLO + overlap match` (amber) and
   `TRACK: Kalman prediction`. The detector runs on 1 frame in 3; on the other
@@ -84,6 +75,8 @@ Open with **uavdt_M0101**: cleanest tracking, and the clearest side-by-side
 * `identities so far` counts the different track numbers shown since the
   start. A clip has no ground truth, so this is the visible stand-in for
   identity switches.
+* Each box is labelled with its identity and its class (car, van, truck,
+  bus); `--no-class` shows the identity only.
 * The coloured line behind each vehicle is its recent path (`--trail`).
 * No boxes appear for the first ~4 frames: a track is shown only once it has
   been present for N = tau + 1 = 4 frames. That is the rule, not a defect.
@@ -91,7 +84,7 @@ Open with **uavdt_M0101**: cleanest tracking, and the clearest side-by-side
 ## If the GPU misbehaves
 
 Menu option **F**, or play the files in `prerendered/` in any media player
-and keep talking. No debugging in front of an audience.
+and keep talking. No debugging during the demonstration.
 
 | Fallback file | Replaces |
 |---|---|
@@ -99,18 +92,20 @@ and keep talking. No debugging in front of an audience.
 | `prerendered/compare_uavdt_M0101.mp4` | the side-by-side |
 | `prerendered/deployment_comparison.txt` | the deployment table |
 
-They were rendered on 2026-11-11 with the final configuration. Menu option
-**R** renders them again; do that on a quiet machine, because the speed shown
-in the videos is measured while rendering. The August renders (previous
-configuration) are kept in `prerendered/old_august_config/`.
+They were recorded on 2026-12-04 with the final system. Menu option **R**
+records them again; do that on an idle machine, because the speed shown in
+the videos is measured while recording. Earlier recordings are kept in
+`prerendered/old_phase1_networks/` (first-phase networks, 2026-11-11) and
+`prerendered/old_august_config/` (August configuration).
 
 ## Configuration on display
 
-YOLOv11m (combined-dataset training, lr0 0.0025) + IoU-only association +
-BYTE two-stage matching (weak band 0.1) + NSA Kalman + ECC camera-motion
-compensation + Kalman prediction on tracking frames (FELNet checks presence),
-conf 0.55, tau 3. One configuration, both datasets. Full results in
-`RESULTS_SUMMARY.md`.
+The final, frozen system: YOLOv11m trained on the official training data of
+both datasets at input 960 (lr0 0.0025), FELNet trained on the official
+training data, IoU-only association, BYTE two-stage matching (weak band 0.1),
+NSA Kalman, ECC camera-motion compensation, Kalman prediction on tracking
+frames (FELNet checks presence), conf 0.55, tau 3. One configuration, both
+datasets. Results: the capstone report, Chapter 5.
 
 `--appearance`, `--no-nsa`, `--no-cmc`, `--tracking-update felnet` switch the
 ablations back on if someone asks to see one live.
