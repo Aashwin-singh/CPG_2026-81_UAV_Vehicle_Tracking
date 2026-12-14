@@ -3,7 +3,7 @@
 Code map and hard-won invariants for making **architecture-level changes** to
 this project: where the code lives, how it fits together, and what will bite
 you. The method, the experiments and all results are in the capstone report
-(`deliverables/Capstone_Report.pdf`); start with `README.md`.
+submitted with the project; start with `README.md`.
 
 **Status**: every part of the base framework is implemented except its
 Mamba-based feature predictor (MSFP), which cannot be built here because the

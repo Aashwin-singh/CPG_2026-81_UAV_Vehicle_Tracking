@@ -45,8 +45,8 @@ network's box is fused into the track). Right: our system (the motion
 prediction is kept). By frame 300 the left side has handed out 37 identities,
 ours 21, for the same vehicles.*
 
-The full method, every experiment and all results are in
-[`deliverables/Capstone_Report.pdf`](deliverables/Capstone_Report.pdf).
+The full method, every experiment and all results are in the capstone report
+submitted with the project.
 
 ## Results on the official test sets
 
@@ -96,7 +96,6 @@ belong to, applies them and replays.
 | `configs/` | Sequence lists of the data splits (`splits/official/` are the official ones) and sweep settings |
 | `models/` | The two trained models of the final system: `detector_yolo11m_960.pt` (YOLOv11m, 39 MB) and `felnet.pt` (17 MB) |
 | `demo_package/` | One-key demonstration menu (`final_demo.bat`), its script, and three short UAV clips |
-| `deliverables/` | Capstone report, presentation and poster |
 | `assets/` | Images for this README |
 
 The datasets are not in the repository (see below).
